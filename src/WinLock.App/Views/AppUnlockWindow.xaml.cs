@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WinLock.Core.Models;
+using WinLock.Core.Security;
 using WinLock.Core.Services;
 
 namespace WinLock.App.Views;
