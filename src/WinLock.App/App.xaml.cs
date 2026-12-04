@@ -20,6 +20,8 @@ public partial class App : System.Windows.Application
     private LockCoordinator? _coordinator;
     private KeyboardInterceptor? _keyboardInterceptor;
     private LockScreenManager? _lockScreenManager;
+    private InstalledAppDiscoveryService? _discoveryService;
+    private AppGuardService? _appGuardService;
     private GlobalHotkeyService? _hotkeyService;
     private TrayIconService? _trayService;
     private StartupRegistryService? _startupService;
@@ -67,6 +69,7 @@ public partial class App : System.Windows.Application
         var lockoutManager = new LockoutManager(dataDir, protector, clock);
         var auditLogger = new AuditLogger(dataDir, clock);
         var systemLockProvider = new WindowsSystemLockProvider();
+        var appLockStore = new AppLockStore(dataDir, protector);
 
         _coordinator = new LockCoordinator(
             settingsStore,
@@ -76,10 +79,13 @@ public partial class App : System.Windows.Application
             lockoutManager,
             auditLogger,
             systemLockProvider,
-            clock);
+            clock,
+            appLockStore);
 
         _keyboardInterceptor = new KeyboardInterceptor();
         _lockScreenManager = new LockScreenManager(_coordinator, _keyboardInterceptor);
+        _discoveryService = new InstalledAppDiscoveryService();
+        _appGuardService = new AppGuardService(_coordinator, _discoveryService, _lockScreenManager);
         _hotkeyService = new GlobalHotkeyService();
         _trayService = new TrayIconService();
         _startupService = new StartupRegistryService();
@@ -89,18 +95,43 @@ public partial class App : System.Windows.Application
             _lockScreenManager,
             _hotkeyService,
             _startupService,
-            _trayService);
+            _trayService,
+            _discoveryService,
+            _appGuardService);
 
         _hotkeyService.LockHotkeyPressed += async (_, _) => await TriggerLockAsync(null);
         _hotkeyService.NativeLockHotkeyPressed += (_, _) =>
-            _coordinator.TriggerNativeWindowsLock("Triggered via global native lock hotkey");
+        {
+            bool ok = _coordinator.TriggerNativeWindowsLock("Triggered via global native lock hotkey");
+            if (ok && _coordinator.GetSettings().RelockAppsOnScreenLock)
+            {
+                _coordinator.RelockAllApps("Screen locked");
+            }
+        };
 
         _trayService.LockNowRequested += async (_, _) => await TriggerLockAsync(null);
         _trayService.NativeLockRequested += (_, _) =>
-            _coordinator.TriggerNativeWindowsLock("Triggered via system tray");
+        {
+            bool ok = _coordinator.TriggerNativeWindowsLock("Triggered via system tray");
+            if (ok && _coordinator.GetSettings().RelockAppsOnScreenLock)
+            {
+                _coordinator.RelockAllApps("Screen locked");
+            }
+        };
         _trayService.CustomLockRequested += async (_, _) => await TriggerLockAsync(LockMode.CustomOverlay);
+        _trayService.RelockAllRequested += (_, _) =>
+        {
+            int count = _coordinator.RelockAllApps("System tray Re-lock All");
+            _trayService.ShowNotification(
+                "WinLock Privacy Guard",
+                count > 0 ? $"Re-locked {count} active app session(s)." : "All protected apps are already locked.");
+            _appGuardService?.EnforceNow();
+        };
         _trayService.OpenSettingsRequested += async (_, _) => await OpenMainWindowAsync();
         _trayService.ExitRequested += async (_, _) => await RequestExitAsync();
+
+        _appGuardService.Start();
+        _trayService.UpdateAppGuardSummary(_coordinator.GetAppLockRules().Rules.Count(r => r.IsLocked));
 
         AppSettings settings = _coordinator.GetSettings();
         HotkeyRegistrationStatus hotkeyStatus = _hotkeyService.ApplyBindings(
@@ -264,6 +295,9 @@ public partial class App : System.Windows.Application
 
     private void CleanupResources()
     {
+        _appGuardService?.Dispose();
+        _appGuardService = null;
+
         _lockScreenManager?.Dispose();
         _lockScreenManager = null;
 

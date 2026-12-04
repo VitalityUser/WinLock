@@ -18,7 +18,13 @@ public enum AuditEventType
     CredentialCleared = 10,
     SettingsUpdated = 11,
     WindowsHelloAttempted = 12,
-    TamperDetected = 13
+    TamperDetected = 13,
+    AppLockRuleAdded = 14,
+    AppLockRuleRemoved = 15,
+    AppLaunchBlocked = 16,
+    AppAccessUnlocked = 17,
+    AppAccessUnlockFailed = 18,
+    AllAppsRelocked = 19
 }
 
 /// <summary>

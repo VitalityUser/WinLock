@@ -15,6 +15,7 @@ public sealed class TrayIconService : IDisposable
     private readonly ToolStripMenuItem _lockNowItem;
     private readonly ToolStripMenuItem _nativeLockItem;
     private readonly ToolStripMenuItem _customLockItem;
+    private readonly ToolStripMenuItem _relockAppsItem;
     private readonly ToolStripMenuItem _openSettingsItem;
     private readonly ToolStripMenuItem _exitItem;
     private bool _disposed;
@@ -22,6 +23,7 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? LockNowRequested;
     public event EventHandler? NativeLockRequested;
     public event EventHandler? CustomLockRequested;
+    public event EventHandler? RelockAllRequested;
     public event EventHandler? OpenSettingsRequested;
     public event EventHandler? ExitRequested;
 
@@ -29,15 +31,17 @@ public sealed class TrayIconService : IDisposable
     {
         _trayIcon = CreatePadlockIcon();
 
-        _lockNowItem = new ToolStripMenuItem("Lock Now") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+        _lockNowItem = new ToolStripMenuItem("Lock Screen Now") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         _nativeLockItem = new ToolStripMenuItem("Lock with Windows (Native)");
         _customLockItem = new ToolStripMenuItem("Lock with Custom Screen");
-        _openSettingsItem = new ToolStripMenuItem("Open Settings && Security");
+        _relockAppsItem = new ToolStripMenuItem("Re-lock All Protected Apps");
+        _openSettingsItem = new ToolStripMenuItem("Open WinLock Dashboard");
         _exitItem = new ToolStripMenuItem("Exit WinLock");
 
         _lockNowItem.Click += (_, _) => LockNowRequested?.Invoke(this, EventArgs.Empty);
         _nativeLockItem.Click += (_, _) => NativeLockRequested?.Invoke(this, EventArgs.Empty);
         _customLockItem.Click += (_, _) => CustomLockRequested?.Invoke(this, EventArgs.Empty);
+        _relockAppsItem.Click += (_, _) => RelockAllRequested?.Invoke(this, EventArgs.Empty);
         _openSettingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
         _exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
@@ -45,6 +49,7 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(_lockNowItem);
         menu.Items.Add(_nativeLockItem);
         menu.Items.Add(_customLockItem);
+        menu.Items.Add(_relockAppsItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_openSettingsItem);
         menu.Items.Add(new ToolStripSeparator());
@@ -68,9 +73,21 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
-        _lockNowItem.Text = $"Lock Now ({lockHotkeyDisplay})";
+        _lockNowItem.Text = $"Lock Screen Now ({lockHotkeyDisplay})";
         _nativeLockItem.Text = $"Lock with Windows (Native) ({nativeLockHotkeyDisplay})";
         _notifyIcon.Text = TruncateTooltip($"WinLock — Quick Lock: {lockHotkeyDisplay}");
+    }
+
+    public void UpdateAppGuardSummary(int lockedAppsCount)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _relockAppsItem.Text = lockedAppsCount > 0
+            ? $"Re-lock All Protected Apps ({lockedAppsCount} locked)"
+            : "Re-lock All Protected Apps";
     }
 
     public void ShowNotification(string title, string message, bool isError = false)

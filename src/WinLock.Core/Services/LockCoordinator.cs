@@ -26,9 +26,18 @@ public sealed record CredentialStatusInfo(
     string? Algorithm,
     bool Tampered);
 
+public sealed record AppLockMutationResult(
+    bool Succeeded,
+    LockedAppRule? Rule = null,
+    string? ErrorMessage = null);
+
+public sealed record AppLockRuleSnapshot(
+    IReadOnlyList<LockedAppRule> Rules,
+    bool Tampered);
+
 /// <summary>
 /// Central security coordinator connecting policy validation, KDF verification,
-/// encrypted credential/lockout storage, audit logging, and native Windows locking.
+/// encrypted credential/lockout/app-lock storage, audit logging, and native Windows locking.
 /// </summary>
 public sealed class LockCoordinator
 {
@@ -40,6 +49,10 @@ public sealed class LockCoordinator
     private readonly AuditLogger _auditLogger;
     private readonly ISystemLockProvider _systemLockProvider;
     private readonly IClock _clock;
+    private readonly AppLockStore? _appLockStore;
+    private readonly AppSessionTracker _appSessions;
+    private readonly object _appRulesSync = new();
+    private List<LockedAppRule>? _cachedAppRules;
 
     public LockCoordinator(
         SettingsStore settingsStore,
@@ -49,7 +62,8 @@ public sealed class LockCoordinator
         LockoutManager lockoutManager,
         AuditLogger auditLogger,
         ISystemLockProvider systemLockProvider,
-        IClock clock)
+        IClock clock,
+        AppLockStore? appLockStore = null)
     {
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _credentialStore = credentialStore ?? throw new ArgumentNullException(nameof(credentialStore));
@@ -59,6 +73,8 @@ public sealed class LockCoordinator
         _auditLogger = auditLogger ?? throw new ArgumentNullException(nameof(auditLogger));
         _systemLockProvider = systemLockProvider ?? throw new ArgumentNullException(nameof(systemLockProvider));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _appLockStore = appLockStore;
+        _appSessions = new AppSessionTracker(_clock);
     }
 
     public AppSettings GetSettings() => _settingsStore.Load();
@@ -123,6 +139,11 @@ public sealed class LockCoordinator
         if (effectiveMode == LockMode.NativeWindows)
         {
             bool locked = TriggerNativeWindowsLock("Lock initiated in NativeWindows mode");
+            if (locked && settings.RelockAppsOnScreenLock)
+            {
+                RelockAllApps("Screen locked");
+            }
+
             return locked
                 ? new LockActionResult(true, false, effectiveMode)
                 : new LockActionResult(false, false, effectiveMode, "Windows LockWorkStation failed.");
@@ -139,6 +160,11 @@ public sealed class LockCoordinator
                     ? "Stored custom credential failed integrity verification. Reconfigure your PIN/password or use Native Windows Lock."
                     : "No custom PIN or password is configured. Set one in Settings before using Custom Overlay mode.";
                 return new LockActionResult(false, false, effectiveMode, err);
+            }
+
+            if (settings.RelockAppsOnScreenLock)
+            {
+                RelockAllApps("Screen locked");
             }
 
             _auditLogger.Log(
@@ -160,6 +186,11 @@ public sealed class LockCoordinator
                 ? "Stored credential failed integrity check and Windows Hello is unavailable. Use Native Windows Lock or reconfigure your credential."
                 : "Neither a custom PIN/password nor Windows Hello is available. Configure a custom credential or switch to Native Windows Lock.";
             return new LockActionResult(false, false, effectiveMode, err);
+        }
+
+        if (settings.RelockAppsOnScreenLock)
+        {
+            RelockAllApps("Screen locked");
         }
 
         _auditLogger.Log(
@@ -456,4 +487,335 @@ public sealed class LockCoordinator
 
     public void LogLifecycleEvent(AuditEventType eventType, string mode, string detail)
         => _auditLogger.Log(eventType, mode, detail);
+
+    public AppLockRuleSnapshot GetAppLockRules()
+    {
+        lock (_appRulesSync)
+        {
+            if (_cachedAppRules is not null)
+            {
+                return new AppLockRuleSnapshot(_cachedAppRules.ToArray(), false);
+            }
+
+            if (_appLockStore is null)
+            {
+                _cachedAppRules = new List<LockedAppRule>();
+                return new AppLockRuleSnapshot(Array.Empty<LockedAppRule>(), false);
+            }
+
+            try
+            {
+                _cachedAppRules = _appLockStore.LoadAll().ToList();
+                return new AppLockRuleSnapshot(_cachedAppRules.ToArray(), false);
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+            {
+                _auditLogger.Log(
+                    AuditEventType.TamperDetected,
+                    "AppLockStore",
+                    "App-lock rules envelope failed DPAPI or structural verification.");
+                _cachedAppRules = new List<LockedAppRule>();
+                return new AppLockRuleSnapshot(Array.Empty<LockedAppRule>(), true);
+            }
+        }
+    }
+
+    public AppLockMutationResult SetAppLockRule(
+        InstalledAppInfo app,
+        bool isLocked,
+        AppGuardAction guardAction = AppGuardAction.MinimizeAndPrompt,
+        bool relockOnExit = true,
+        int? unlockGraceMinutes = null)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        string exePath = AppPathNormalizer.NormalizePath(app.ExecutablePath);
+        string exeName = AppPathNormalizer.ExtractExecutableName(
+            string.IsNullOrEmpty(app.ExecutableName) ? app.ExecutablePath : app.ExecutableName);
+
+        if (string.IsNullOrEmpty(exePath) && string.IsNullOrEmpty(exeName))
+        {
+            return new AppLockMutationResult(false, null, "Selected application has no valid executable path or filename.");
+        }
+
+        if (AppPathNormalizer.IsProtectedSystemProcess(exeName))
+        {
+            return new AppLockMutationResult(
+                false,
+                null,
+                $"'{exeName}' is a critical Windows system process and cannot be locked.");
+        }
+
+        string id = string.IsNullOrWhiteSpace(app.Id)
+            ? AppPathNormalizer.BuildCanonicalId(exePath, exeName, app.DisplayName)
+            : app.Id;
+        int effectiveGrace = Math.Clamp(unlockGraceMinutes ?? _settingsStore.Load().DefaultAppUnlockMinutes, 0, 1440);
+        DateTimeOffset now = _clock.UtcNow;
+
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            int idx = FindRuleIndexUnsafe(id, exePath, exeName);
+
+            if (!isLocked)
+            {
+                if (idx >= 0)
+                {
+                    LockedAppRule removed = _cachedAppRules![idx];
+                    _cachedAppRules.RemoveAt(idx);
+                    SaveAppRulesUnsafe();
+                    _appSessions.RevokeUnlock(removed.Id);
+                    _auditLogger.Log(
+                        AuditEventType.AppLockRuleRemoved,
+                        "AppGuard",
+                        $"Unlocked and removed protection rule for {removed.DisplayName} ({removed.ExecutableName}).");
+                    return new AppLockMutationResult(true, removed with { IsLocked = false });
+                }
+
+                return new AppLockMutationResult(true);
+            }
+
+            LockedAppRule updated = idx >= 0
+                ? _cachedAppRules![idx] with
+                {
+                    DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) ? _cachedAppRules[idx].DisplayName : app.DisplayName,
+                    ExecutablePath = string.IsNullOrEmpty(exePath) ? _cachedAppRules[idx].ExecutablePath : exePath,
+                    ExecutableName = string.IsNullOrEmpty(exeName) ? _cachedAppRules[idx].ExecutableName : exeName,
+                    Publisher = string.IsNullOrWhiteSpace(app.Publisher) ? _cachedAppRules[idx].Publisher : app.Publisher,
+                    Category = app.Category == AppCategory.Other ? _cachedAppRules[idx].Category : app.Category,
+                    IsLocked = true,
+                    GuardAction = guardAction,
+                    RelockOnExit = relockOnExit,
+                    UnlockGraceMinutes = effectiveGrace
+                }
+                : new LockedAppRule
+                {
+                    Id = id,
+                    DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) ? exeName : app.DisplayName,
+                    ExecutablePath = exePath,
+                    ExecutableName = exeName,
+                    Publisher = app.Publisher ?? string.Empty,
+                    Category = app.Category,
+                    IsLocked = true,
+                    GuardAction = guardAction,
+                    RelockOnExit = relockOnExit,
+                    UnlockGraceMinutes = effectiveGrace,
+                    AddedUtc = now,
+                    BlockedCount = 0
+                };
+
+            if (idx >= 0)
+            {
+                _cachedAppRules![idx] = updated;
+            }
+            else
+            {
+                _cachedAppRules!.Add(updated);
+            }
+
+            SaveAppRulesUnsafe();
+            _appSessions.RevokeUnlock(updated.Id);
+            _auditLogger.Log(
+                AuditEventType.AppLockRuleAdded,
+                guardAction.ToString(),
+                $"Locked application: {updated.DisplayName} ({updated.ExecutableName}).");
+
+            return new AppLockMutationResult(true, updated);
+        }
+    }
+
+    public LockedAppRule? FindMatchingLockedRule(string? executablePath, string? executableName = null)
+    {
+        string normPath = AppPathNormalizer.NormalizePath(executablePath);
+        string normExe = AppPathNormalizer.ExtractExecutableName(
+            string.IsNullOrEmpty(executableName) ? executablePath : executableName);
+
+        if (AppPathNormalizer.IsProtectedSystemProcess(normExe))
+        {
+            return null;
+        }
+
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+
+            if (!string.IsNullOrEmpty(normPath))
+            {
+                LockedAppRule? exact = _cachedAppRules!.FirstOrDefault(r =>
+                    r.IsLocked &&
+                    !string.IsNullOrEmpty(r.ExecutablePath) &&
+                    string.Equals(r.ExecutablePath, normPath, StringComparison.OrdinalIgnoreCase));
+                if (exact is not null)
+                {
+                    return exact;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(normExe))
+            {
+                return _cachedAppRules!.FirstOrDefault(r =>
+                    r.IsLocked &&
+                    string.Equals(r.ExecutableName, normExe, StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrEmpty(r.ExecutablePath) || string.IsNullOrEmpty(normPath)));
+            }
+
+            return null;
+        }
+    }
+
+    public bool IsAppTemporarilyUnlocked(string ruleId, IReadOnlyCollection<int>? activeProcessIds = null)
+        => _appSessions.IsUnlocked(ruleId, activeProcessIds);
+
+    public IReadOnlyCollection<string> GetTemporarilyUnlockedAppIds()
+        => _appSessions.GetUnlockedRuleIds();
+
+    public void GrantTemporaryAppUnlock(string ruleId, string method, int? processId = null)
+    {
+        LockedAppRule? rule;
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            rule = _cachedAppRules!.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (rule is null)
+        {
+            return;
+        }
+
+        int grace = rule.UnlockGraceMinutes > 0
+            ? rule.UnlockGraceMinutes
+            : _settingsStore.Load().DefaultAppUnlockMinutes;
+
+        _appSessions.GrantUnlock(rule.Id, grace, rule.RelockOnExit, processId);
+        _auditLogger.Log(
+            AuditEventType.AppAccessUnlocked,
+            method,
+            $"Granted temporary access to {rule.DisplayName} ({rule.ExecutableName}).");
+    }
+
+    public void RecordAppLaunchBlocked(string ruleId, string detail)
+    {
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            int idx = _cachedAppRules!.FindIndex(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+            if (idx < 0)
+            {
+                return;
+            }
+
+            LockedAppRule updated = _cachedAppRules[idx] with
+            {
+                BlockedCount = _cachedAppRules[idx].BlockedCount + 1,
+                LastBlockedUtc = _clock.UtcNow
+            };
+            _cachedAppRules[idx] = updated;
+            SaveAppRulesUnsafe();
+
+            _auditLogger.Log(
+                AuditEventType.AppLaunchBlocked,
+                updated.GuardAction.ToString(),
+                $"{updated.DisplayName}: {detail}");
+        }
+    }
+
+    public void RecordAppUnlockFailed(string ruleId, string detail)
+    {
+        LockedAppRule? rule;
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            rule = _cachedAppRules!.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        string appName = rule?.DisplayName ?? ruleId;
+        _auditLogger.Log(
+            AuditEventType.AppAccessUnlockFailed,
+            "AppGuard",
+            $"{appName}: {detail}");
+    }
+
+    public void RelockApp(string ruleId)
+    {
+        _appSessions.RevokeUnlock(ruleId);
+    }
+
+    public int RelockAllApps(string reason = "Manual re-lock")
+    {
+        int count = _appSessions.RevokeAll();
+        if (count > 0)
+        {
+            _auditLogger.Log(
+                AuditEventType.AllAppsRelocked,
+                "AppGuard",
+                $"{reason}: re-locked {count} temporarily unlocked app(s).");
+        }
+
+        return count;
+    }
+
+    private void EnsureAppRulesLoadedUnsafe()
+    {
+        if (_cachedAppRules is not null)
+        {
+            return;
+        }
+
+        if (_appLockStore is null)
+        {
+            _cachedAppRules = new List<LockedAppRule>();
+            return;
+        }
+
+        try
+        {
+            _cachedAppRules = _appLockStore.LoadAll().ToList();
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+        {
+            _auditLogger.Log(
+                AuditEventType.TamperDetected,
+                "AppLockStore",
+                "App-lock rules envelope failed DPAPI or structural verification.");
+            _cachedAppRules = new List<LockedAppRule>();
+        }
+    }
+
+    private void SaveAppRulesUnsafe()
+    {
+        if (_appLockStore is not null && _cachedAppRules is not null)
+        {
+            _appLockStore.SaveAll(_cachedAppRules);
+        }
+    }
+
+    private int FindRuleIndexUnsafe(string id, string normPath, string normExe)
+    {
+        for (int i = 0; i < _cachedAppRules!.Count; i++)
+        {
+            LockedAppRule r = _cachedAppRules[i];
+            if (string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+
+            if (!string.IsNullOrEmpty(normPath) &&
+                !string.IsNullOrEmpty(r.ExecutablePath) &&
+                string.Equals(r.ExecutablePath, normPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+
+            if (string.IsNullOrEmpty(normPath) &&
+                string.IsNullOrEmpty(r.ExecutablePath) &&
+                !string.IsNullOrEmpty(normExe) &&
+                string.Equals(r.ExecutableName, normExe, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 }

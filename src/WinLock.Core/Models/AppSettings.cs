@@ -18,8 +18,13 @@ public sealed record AppSettings
     public bool RequireAuthToExit { get; init; } = true;
     public bool RequireAuthForSettings { get; init; } = false;
     public bool StartWithWindows { get; init; } = false;
-    public bool StartMinimizedToTray { get; init; } = true;
+    public bool StartMinimizedToTray { get; init; } = false;
     public bool CoverAllMonitors { get; init; } = true;
+
+    public bool AppGuardEnabled { get; init; } = true;
+    public bool RequireAuthForAppChanges { get; init; } = true;
+    public bool RelockAppsOnScreenLock { get; init; } = true;
+    public int DefaultAppUnlockMinutes { get; init; } = 0;
 
     public static AppSettings CreateDefault() => new();
 
@@ -76,10 +81,16 @@ public sealed record AppSettings
             errors.Add("Maximum lockout duration must be >= base lockout and at most 86400 seconds.");
         }
 
+        if (DefaultAppUnlockMinutes is < 0 or > 1440)
+        {
+            errors.Add("Default app unlock grace period must be between 0 and 1440 minutes.");
+        }
+
         var normalizedMaxAttempts = Math.Clamp(MaxFailedAttemptsBeforeLockout, 1, 20);
         var normalizedEscalate = Math.Clamp(AutoEscalateToWindowsLockAttempts, normalizedMaxAttempts, 50);
         var normalizedBaseLockout = Math.Clamp(BaseLockoutSeconds, 5, 300);
         var normalizedMaxLockout = Math.Clamp(MaxLockoutSeconds, normalizedBaseLockout, 86400);
+        var normalizedUnlockMinutes = Math.Clamp(DefaultAppUnlockMinutes, 0, 1440);
 
         var normalized = this with
         {
@@ -89,7 +100,8 @@ public sealed record AppSettings
             MaxFailedAttemptsBeforeLockout = normalizedMaxAttempts,
             AutoEscalateToWindowsLockAttempts = normalizedEscalate,
             BaseLockoutSeconds = normalizedBaseLockout,
-            MaxLockoutSeconds = normalizedMaxLockout
+            MaxLockoutSeconds = normalizedMaxLockout,
+            DefaultAppUnlockMinutes = normalizedUnlockMinutes
         };
 
         return new SettingsValidationResult(errors.Count == 0, errors, normalized);
