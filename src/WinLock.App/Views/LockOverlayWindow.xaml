@@ -1,0 +1,144 @@
+<Window x:Class="WinLock.App.Views.LockOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WinLock"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        ShowInTaskbar="False"
+        Topmost="True"
+        AllowsTransparency="False"
+        Background="#0B1020"
+        Foreground="#F8FAFC">
+    <Grid>
+        <Grid.Background>
+            <RadialGradientBrush Center="0.5,0.35" GradientOrigin="0.5,0.35" RadiusX="0.75" RadiusY="0.75">
+                <GradientStop Color="#162244" Offset="0" />
+                <GradientStop Color="#0B1020" Offset="0.7" />
+                <GradientStop Color="#060913" Offset="1" />
+            </RadialGradientBrush>
+        </Grid.Background>
+
+        <!-- Primary Interactive Unlock Panel -->
+        <Grid x:Name="PrimaryPanel" Visibility="Visible">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="430">
+                <TextBlock x:Name="ClockText"
+                           Text="00:00"
+                           FontSize="72"
+                           FontWeight="Light"
+                           HorizontalAlignment="Center"
+                           Foreground="#F8FAFC" />
+                <TextBlock x:Name="DateText"
+                           Text="Thursday, December 3"
+                           FontSize="17"
+                           HorizontalAlignment="Center"
+                           Foreground="#94A3B8"
+                           Margin="0,0,0,28" />
+
+                <Border Background="#121B33"
+                        BorderBrush="#27355A"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Padding="28">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
+                            <Border Background="#1E3A8A" CornerRadius="16" Width="44" Height="44" Margin="0,0,12,0">
+                                <TextBlock Text="&#x1F512;" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Workstation Locked" FontSize="20" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                <TextBlock x:Name="ModeSubtitleText" Text="Hybrid Security Mode" FontSize="12" Foreground="#93C5FD" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock x:Name="LockInfoText"
+                                   Text="Enter your custom PIN or password, or verify with Windows Hello."
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   Foreground="#CBD5E1"
+                                   FontSize="13"
+                                   Margin="0,6,0,18" />
+
+                        <StackPanel x:Name="CustomCredentialPanel">
+                            <TextBlock x:Name="PromptLabel"
+                                       Text="Custom PIN / Password"
+                                       FontSize="12"
+                                       Foreground="#94A3B8"
+                                       Margin="0,0,0,6" />
+                            <PasswordBox x:Name="SecretInput"
+                                         FontSize="16"
+                                         Padding="12,10"
+                                         Background="#090E1D"
+                                         Foreground="#F8FAFC"
+                                         BorderBrush="#334155"
+                                         BorderThickness="1"
+                                         KeyDown="SecretInput_KeyDown" />
+
+                            <Button x:Name="UnlockButton"
+                                    Content="Unlock"
+                                    Margin="0,14,0,0"
+                                    Height="42"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Background="#2563EB"
+                                    Foreground="#FFFFFF"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Click="UnlockButton_Click" />
+                        </StackPanel>
+
+                        <Border x:Name="StatusBanner"
+                                Visibility="Collapsed"
+                                Background="#3B1219"
+                                BorderBrush="#EF4444"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,8"
+                                Margin="0,14,0,0">
+                            <TextBlock x:Name="StatusText"
+                                       Text=""
+                                       TextWrapping="Wrap"
+                                       Foreground="#FCA5A5"
+                                       FontSize="12.5" />
+                        </Border>
+
+                        <Button x:Name="WindowsHelloButton"
+                                Content="Unlock with Windows Hello (PIN / Biometrics)"
+                                Visibility="Collapsed"
+                                Margin="0,14,0,0"
+                                Height="40"
+                                FontSize="13"
+                                FontWeight="SemiBold"
+                                Background="#1E293B"
+                                Foreground="#E2E8F0"
+                                BorderBrush="#475569"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                Click="WindowsHelloButton_Click" />
+
+                        <Separator Background="#223052" Margin="0,18,0,14" />
+
+                        <Button x:Name="NativeWindowsLockButton"
+                                Content="Switch to Native Windows Lock (Win+L)"
+                                Height="36"
+                                FontSize="12.5"
+                                Background="#0F172A"
+                                Foreground="#93C5FD"
+                                BorderBrush="#1E3A8A"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                Click="NativeWindowsLockButton_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- Secondary Monitor Privacy Shield -->
+        <Grid x:Name="SecondaryPanel" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.72">
+                <TextBlock Text="WinLock" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#93C5FD" />
+                <TextBlock Text="Screen locked — unlock on primary display" FontSize="14" Foreground="#94A3B8" Margin="0,6,0,0" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

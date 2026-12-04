@@ -1,0 +1,475 @@
+<Window x:Class="WinLock.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WinLock — Windows Security &amp; Screen Lock"
+        Width="920"
+        Height="680"
+        MinWidth="820"
+        MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B1020"
+        Foreground="#F8FAFC">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E2E8F0" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#E2E8F0" />
+            <Setter Property="Margin" Value="0,4,0,4" />
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Background" Value="#111A30" />
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border Name="Border"
+                                Background="#111A30"
+                                BorderBrush="#1E293B"
+                                BorderThickness="1,1,1,0"
+                                CornerRadius="8,8,0,0"
+                                Margin="0,0,6,0"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Border" Property="Background" Value="#1D4ED8" />
+                                <Setter TargetName="Border" Property="BorderBrush" Value="#3B82F6" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,16">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="WinLock" FontSize="26" FontWeight="Bold" Foreground="#F8FAFC" />
+                <TextBlock Text="Hybrid Windows Lock, Windows Hello &amp; Argon2id + DPAPI Screen Protection"
+                           FontSize="12.5"
+                           Foreground="#94A3B8"
+                           Margin="0,2,0,0" />
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="HeaderLockNowButton"
+                        Content="Lock Now"
+                        Height="38"
+                        Padding="18,0"
+                        Margin="0,0,10,0"
+                        Background="#2563EB"
+                        Foreground="#FFFFFF"
+                        BorderThickness="0"
+                        FontWeight="SemiBold"
+                        Cursor="Hand"
+                        Click="LockNowButton_Click" />
+                <Button x:Name="HeaderNativeLockButton"
+                        Content="Native Windows Lock"
+                        Height="38"
+                        Padding="16,0"
+                        Background="#1E293B"
+                        Foreground="#93C5FD"
+                        BorderBrush="#334155"
+                        BorderThickness="1"
+                        FontWeight="SemiBold"
+                        Cursor="Hand"
+                        Click="NativeLockButton_Click" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Main Tabs -->
+        <TabControl Grid.Row="1"
+                    Background="#111A30"
+                    BorderBrush="#243252"
+                    BorderThickness="1">
+            <!-- Tab 1: Overview -->
+            <TabItem Header="Overview">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="Security Posture" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+                        <UniformGrid Columns="2" Margin="0,0,0,16">
+                            <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,8,10">
+                                <StackPanel>
+                                    <TextBlock Text="Active Lock Mode" FontSize="12" Foreground="#94A3B8" />
+                                    <TextBlock x:Name="OverviewModeText" Text="Hybrid" FontSize="18" FontWeight="SemiBold" Foreground="#93C5FD" Margin="0,4,0,2" />
+                                    <TextBlock x:Name="OverviewModeDescText" Text="" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="16" Margin="8,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Custom PIN / Password" FontSize="12" Foreground="#94A3B8" />
+                                    <TextBlock x:Name="OverviewCredText" Text="Checking..." FontSize="18" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock x:Name="OverviewCredAlgoText" Text="" FontSize="12" Foreground="#CBD5E1" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="Windows Hello (OS PIN / Biometrics)" FontSize="12" Foreground="#94A3B8" />
+                                    <TextBlock x:Name="OverviewHelloText" Text="Checking..." FontSize="18" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock x:Name="OverviewHelloHintText" Text="Uses Windows UserConsentVerifier" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="16" Margin="8,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Global Hotkeys &amp; Lockout" FontSize="12" Foreground="#94A3B8" />
+                                    <TextBlock x:Name="OverviewHotkeysText" Text="" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock x:Name="OverviewLockoutText" Text="" FontSize="12" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Quick Actions" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                <WrapPanel>
+                                    <Button Content="Lock Now (Configured Mode)" Height="36" Padding="14,0" Margin="0,0,10,8"
+                                            Background="#2563EB" Foreground="#FFFFFF" BorderThickness="0" Cursor="Hand"
+                                            Click="LockNowButton_Click" />
+                                    <Button Content="Lock with Windows (Native)" Height="36" Padding="14,0" Margin="0,0,10,8"
+                                            Background="#1E293B" Foreground="#93C5FD" BorderBrush="#334155" BorderThickness="1" Cursor="Hand"
+                                            Click="NativeLockButton_Click" />
+                                    <Button Content="Test Custom Lock Screen" Height="36" Padding="14,0" Margin="0,0,10,8"
+                                            Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" Cursor="Hand"
+                                            Click="CustomLockButton_Click" />
+                                    <Button x:Name="TestHelloButton" Content="Test Windows Hello Prompt" Height="36" Padding="14,0" Margin="0,0,0,8"
+                                            Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#334155" BorderThickness="1" Cursor="Hand"
+                                            Click="TestHelloButton_Click" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F1B35" BorderBrush="#1E3A8A" BorderThickness="1" CornerRadius="10" Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="Security Architecture Boundary" FontSize="14" FontWeight="SemiBold" Foreground="#93C5FD" Margin="0,0,0,6" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="#CBD5E1">
+                                    Windows isolates your Windows account password and Windows Hello PIN inside Winlogon / TPM hardware. No desktop app can read your Windows PIN directly. WinLock therefore uses Windows' official UserConsentVerifier for Windows Hello prompts and LockWorkStation() for kernel-enforced OS locking (immune to Ctrl+Alt+Del), while storing your optional custom PIN/password using Argon2id (64 MiB) wrapped in CurrentUser DPAPI.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 2: Authentication & Security -->
+            <TabItem Header="Authentication &amp; Security">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                    <StackPanel>
+                        <!-- Custom Credential Section -->
+                        <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Custom PIN / Password (Argon2id + DPAPI)" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock x:Name="CredConfigSubtitle"
+                                           Text="Set an optional custom PIN (4-16 digits) or password (8+ chars) for Custom Overlay and Hybrid modes."
+                                           FontSize="12.5"
+                                           Foreground="#94A3B8"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,14" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Credential Type:" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <ComboBox x:Name="CredKindCombo" Grid.Row="0" Grid.Column="1" Width="220" HorizontalAlignment="Left" Margin="0,0,0,10" SelectionChanged="CredKindCombo_SelectionChanged">
+                                        <ComboBoxItem Content="Numeric PIN (4-16 digits)" Tag="Pin" IsSelected="True" />
+                                        <ComboBoxItem Content="Password (8-128 chars)" Tag="Password" />
+                                    </ComboBox>
+
+                                    <TextBlock x:Name="CurrentSecretLabel" Grid.Row="1" Grid.Column="0" Text="Current PIN / Password:" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <PasswordBox x:Name="CurrentSecretBox" Grid.Row="1" Grid.Column="1" Width="300" HorizontalAlignment="Left" Padding="8,6"
+                                                 Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="New PIN / Password:" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <PasswordBox x:Name="NewSecretBox" Grid.Row="2" Grid.Column="1" Width="300" HorizontalAlignment="Left" Padding="8,6"
+                                                 Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Confirm New Secret:" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <PasswordBox x:Name="ConfirmSecretBox" Grid.Row="3" Grid.Column="1" Width="300" HorizontalAlignment="Left" Padding="8,6"
+                                                 Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+                                </Grid>
+
+                                <TextBlock x:Name="CredPolicyHintText"
+                                           Text="PINs must be 4-16 digits and cannot be sequential (1234) or all identical (0000)."
+                                           FontSize="12"
+                                           Foreground="#94A3B8"
+                                           Margin="0,2,0,12" />
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="SaveCredentialButton"
+                                            Content="Save Custom Credential"
+                                            Height="36"
+                                            Padding="16,0"
+                                            Margin="0,0,10,0"
+                                            Background="#2563EB"
+                                            Foreground="#FFFFFF"
+                                            BorderThickness="0"
+                                            FontWeight="SemiBold"
+                                            Cursor="Hand"
+                                            Click="SaveCredentialButton_Click" />
+                                    <Button x:Name="RemoveCredentialButton"
+                                            Content="Remove Custom Credential"
+                                            Height="36"
+                                            Padding="16,0"
+                                            Background="#3B1219"
+                                            Foreground="#FCA5A5"
+                                            BorderBrush="#7F1D1D"
+                                            BorderThickness="1"
+                                            Cursor="Hand"
+                                            Click="RemoveCredentialButton_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Lock Mode & Lockout Settings -->
+                        <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="18">
+                            <StackPanel>
+                                <TextBlock Text="Lock Behavior &amp; Brute-Force Protection" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="260" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Default Lock Mode:" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <ComboBox x:Name="LockModeCombo" Grid.Row="0" Grid.Column="1" Width="320" HorizontalAlignment="Left" Margin="0,0,0,10">
+                                        <ComboBoxItem Content="Hybrid (Custom PIN/Password + Windows Hello + Native Escalation)" Tag="Hybrid" />
+                                        <ComboBoxItem Content="Native Windows Lock Only (LockWorkStation)" Tag="NativeWindows" />
+                                        <ComboBoxItem Content="Custom Overlay Only (Custom PIN/Password)" Tag="CustomOverlay" />
+                                    </ComboBox>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Failed Attempts Before Lockout (1-20):" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBox x:Name="MaxAttemptsBox" Grid.Row="1" Grid.Column="1" Width="100" HorizontalAlignment="Left" Padding="6,4"
+                                             Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Auto-Escalate to Windows Lock (1-50):" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBox x:Name="AutoEscalateBox" Grid.Row="2" Grid.Column="1" Width="100" HorizontalAlignment="Left" Padding="6,4"
+                                             Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Base Lockout Cooldown (sec, 5-300):" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBox x:Name="BaseLockoutBox" Grid.Row="3" Grid.Column="1" Width="100" HorizontalAlignment="Left" Padding="6,4"
+                                             Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Max Lockout Cooldown (sec, up to 86400):" VerticalAlignment="Center" Margin="0,0,0,10" />
+                                    <TextBox x:Name="MaxLockoutBox" Grid.Row="4" Grid.Column="1" Width="100" HorizontalAlignment="Left" Padding="6,4"
+                                             Background="#090E1D" Foreground="#F8FAFC" BorderBrush="#334155" Margin="0,0,0,10" />
+                                </Grid>
+
+                                <CheckBox x:Name="RequireAuthExitCheck" Content="Require authentication before exiting WinLock from system tray" Margin="0,8,0,4" />
+                                <CheckBox x:Name="RequireAuthSettingsCheck" Content="Require authentication before opening Settings window from tray" />
+                                <CheckBox x:Name="CoverAllMonitorsCheck" Content="Cover all connected monitors during Custom/Hybrid lock" />
+                                <CheckBox x:Name="StartWithWindowsCheck" Content="Launch WinLock automatically when signing into Windows" />
+                                <CheckBox x:Name="StartMinimizedCheck" Content="Start minimized in system tray" Margin="0,4,0,14" />
+
+                                <Button Content="Save Security Settings"
+                                        Width="190"
+                                        Height="36"
+                                        HorizontalAlignment="Left"
+                                        Background="#2563EB"
+                                        Foreground="#FFFFFF"
+                                        BorderThickness="0"
+                                        FontWeight="SemiBold"
+                                        Cursor="Hand"
+                                        Click="SaveSettingsButton_Click" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 3: Hotkeys -->
+            <TabItem Header="Hotkeys">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20">
+                    <StackPanel>
+                        <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Global Quick-Lock Hotkey" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock Text="Locks your workstation using your configured Default Lock Mode from any app." FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,12" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <CheckBox x:Name="LockCtrlCheck" Content="Ctrl" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="LockAltCheck" Content="Alt" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="LockShiftCheck" Content="Shift" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="LockWinCheck" Content="Win" Margin="0,0,18,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Key:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <ComboBox x:Name="LockKeyCombo" Width="130" />
+                                </StackPanel>
+                                <TextBlock x:Name="LockHotkeyStatusText" Text="" FontSize="12" Foreground="#93C5FD" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0B1326" BorderBrush="#243252" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Global Native Windows Lock Hotkey" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock Text="Immediately triggers kernel-enforced Windows LockWorkStation() regardless of selected mode." FontSize="12.5" Foreground="#94A3B8" Margin="0,0,0,12" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <CheckBox x:Name="NativeCtrlCheck" Content="Ctrl" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="NativeAltCheck" Content="Alt" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="NativeShiftCheck" Content="Shift" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <CheckBox x:Name="NativeWinCheck" Content="Win" Margin="0,0,18,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Key:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <ComboBox x:Name="NativeKeyCombo" Width="130" />
+                                </StackPanel>
+                                <TextBlock x:Name="NativeHotkeyStatusText" Text="" FontSize="12" Foreground="#93C5FD" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply &amp; Save Hotkeys"
+                                    Height="36"
+                                    Padding="18,0"
+                                    Margin="0,0,10,0"
+                                    Background="#2563EB"
+                                    Foreground="#FFFFFF"
+                                    BorderThickness="0"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"
+                                    Click="SaveHotkeysButton_Click" />
+                            <Button Content="Reset Defaults (Ctrl+Alt+L / Ctrl+Alt+Shift+L)"
+                                    Height="36"
+                                    Padding="14,0"
+                                    Background="#1E293B"
+                                    Foreground="#E2E8F0"
+                                    BorderBrush="#334155"
+                                    BorderThickness="1"
+                                    Cursor="Hand"
+                                    Click="ResetHotkeysButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 4: Audit Log -->
+            <TabItem Header="Security Audit Log">
+                <Grid Margin="18">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Verify Hash Chain Integrity"
+                                    Height="34"
+                                    Padding="14,0"
+                                    Margin="0,0,10,0"
+                                    Background="#2563EB"
+                                    Foreground="#FFFFFF"
+                                    BorderThickness="0"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"
+                                    Click="VerifyAuditButton_Click" />
+                            <Button Content="Refresh"
+                                    Height="34"
+                                    Padding="14,0"
+                                    Background="#1E293B"
+                                    Foreground="#E2E8F0"
+                                    BorderBrush="#334155"
+                                    BorderThickness="1"
+                                    Cursor="Hand"
+                                    Click="RefreshAuditButton_Click" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="AuditStatusText"
+                                   DockPanel.Dock="Right"
+                                   Text=""
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Right"
+                                   FontWeight="SemiBold"
+                                   Foreground="#86EFAC" />
+                    </DockPanel>
+
+                    <DataGrid x:Name="AuditGrid"
+                              Grid.Row="1"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal"
+                              Background="#0B1326"
+                              Foreground="#E2E8F0"
+                              RowBackground="#0B1326"
+                              AlternatingRowBackground="#101A33"
+                              BorderBrush="#243252"
+                              BorderThickness="1"
+                              HorizontalGridLinesBrush="#1E293B">
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="#162244" />
+                                <Setter Property="Foreground" Value="#CBD5E1" />
+                                <Setter Property="Padding" Value="10,8" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Sequence}" Width="55" />
+                            <DataGridTextColumn Header="Time (Local)" Binding="{Binding TimestampLocal}" Width="165" />
+                            <DataGridTextColumn Header="Event" Binding="{Binding EventType}" Width="180" />
+                            <DataGridTextColumn Header="Mode" Binding="{Binding Mode}" Width="115" />
+                            <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="*" />
+                            <DataGridTextColumn Header="SHA-256 Chain" Binding="{Binding ShortHash}" Width="125" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Footer Status Bar -->
+        <Border Grid.Row="2"
+                Background="#111A30"
+                BorderBrush="#243252"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,8"
+                Margin="0,12,0,0">
+            <DockPanel>
+                <TextBlock x:Name="FooterStatusText"
+                           DockPanel.Dock="Left"
+                           Text="Ready."
+                           Foreground="#CBD5E1"
+                           FontSize="12.5"
+                           VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right"
+                           Text="Closing this window minimizes WinLock to the system tray."
+                           Foreground="#64748B"
+                           FontSize="11.5"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

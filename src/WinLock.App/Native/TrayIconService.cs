@@ -1,0 +1,143 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace WinLock.App.Native;
+
+/// <summary>
+/// Manages the system tray icon, quick-lock context menu, and notifications.
+/// </summary>
+public sealed class TrayIconService : IDisposable
+{
+    private readonly NotifyIcon _notifyIcon;
+    private readonly Icon _trayIcon;
+    private readonly ToolStripMenuItem _lockNowItem;
+    private readonly ToolStripMenuItem _nativeLockItem;
+    private readonly ToolStripMenuItem _customLockItem;
+    private readonly ToolStripMenuItem _openSettingsItem;
+    private readonly ToolStripMenuItem _exitItem;
+    private bool _disposed;
+
+    public event EventHandler? LockNowRequested;
+    public event EventHandler? NativeLockRequested;
+    public event EventHandler? CustomLockRequested;
+    public event EventHandler? OpenSettingsRequested;
+    public event EventHandler? ExitRequested;
+
+    public TrayIconService()
+    {
+        _trayIcon = CreatePadlockIcon();
+
+        _lockNowItem = new ToolStripMenuItem("Lock Now") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+        _nativeLockItem = new ToolStripMenuItem("Lock with Windows (Native)");
+        _customLockItem = new ToolStripMenuItem("Lock with Custom Screen");
+        _openSettingsItem = new ToolStripMenuItem("Open Settings && Security");
+        _exitItem = new ToolStripMenuItem("Exit WinLock");
+
+        _lockNowItem.Click += (_, _) => LockNowRequested?.Invoke(this, EventArgs.Empty);
+        _nativeLockItem.Click += (_, _) => NativeLockRequested?.Invoke(this, EventArgs.Empty);
+        _customLockItem.Click += (_, _) => CustomLockRequested?.Invoke(this, EventArgs.Empty);
+        _openSettingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
+        _exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(_lockNowItem);
+        menu.Items.Add(_nativeLockItem);
+        menu.Items.Add(_customLockItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_openSettingsItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_exitItem);
+
+        _notifyIcon = new NotifyIcon
+        {
+            Icon = _trayIcon,
+            Text = "WinLock — Screen Security",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+
+        _notifyIcon.DoubleClick += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void UpdateHotkeys(string lockHotkeyDisplay, string nativeLockHotkeyDisplay)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _lockNowItem.Text = $"Lock Now ({lockHotkeyDisplay})";
+        _nativeLockItem.Text = $"Lock with Windows (Native) ({nativeLockHotkeyDisplay})";
+        _notifyIcon.Text = TruncateTooltip($"WinLock — Quick Lock: {lockHotkeyDisplay}");
+    }
+
+    public void ShowNotification(string title, string message, bool isError = false)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _notifyIcon.ShowBalloonTip(
+            3500,
+            title,
+            message,
+            isError ? ToolTipIcon.Warning : ToolTipIcon.Info);
+    }
+
+    private static string TruncateTooltip(string text)
+        => text.Length <= 63 ? text : text[..63];
+
+    private static Icon CreatePadlockIcon()
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+
+            using var bgBrush = new SolidBrush(Color.FromArgb(255, 24, 34, 62));
+            using var borderPen = new Pen(Color.FromArgb(255, 96, 165, 250), 2f);
+            g.FillEllipse(bgBrush, 2, 2, 28, 28);
+            g.DrawEllipse(borderPen, 2, 2, 28, 28);
+
+            using var shacklePen = new Pen(Color.White, 2.2f);
+            g.DrawArc(shacklePen, 11, 7, 10, 10, 180, 180);
+            g.DrawLine(shacklePen, 11, 12, 11, 15);
+            g.DrawLine(shacklePen, 21, 12, 21, 15);
+
+            using var bodyBrush = new SolidBrush(Color.FromArgb(255, 96, 165, 250));
+            g.FillRectangle(bodyBrush, 9, 14, 14, 10);
+
+            using var keyholeBrush = new SolidBrush(Color.FromArgb(255, 15, 23, 42));
+            g.FillEllipse(keyholeBrush, 14, 17, 4, 4);
+        }
+
+        IntPtr hIcon = bmp.GetHicon();
+        try
+        {
+            using Icon temp = Icon.FromHandle(hIcon);
+            return (Icon)temp.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(hIcon);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _notifyIcon.Visible = false;
+        _notifyIcon.ContextMenuStrip?.Dispose();
+        _notifyIcon.Dispose();
+        _trayIcon.Dispose();
+    }
+}

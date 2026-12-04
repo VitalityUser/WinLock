@@ -1,0 +1,77 @@
+name: Build & Test WinLock (Windows)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, Test & Publish (win-x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore WinLock.sln
+
+      - name: Build solution (Release)
+        run: dotnet build WinLock.sln -c Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test tests/WinLock.Core.Tests/WinLock.Core.Tests.csproj -c Release --no-build --verbosity normal
+
+      - name: Publish framework-dependent (win-x64)
+        run: dotnet publish src/WinLock.App/WinLock.App.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64-framework-dependent
+
+      - name: Publish standalone single-file (win-x64)
+        run: dotnet publish src/WinLock.App/WinLock.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64-standalone
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = @(
+            "publish/win-x64-framework-dependent/WinLock.exe",
+            "publish/win-x64-standalone/WinLock.exe"
+          )
+          $lines = foreach ($file in $files) {
+            if (-not (Test-Path $file)) {
+              throw "Expected published binary not found: $file"
+            }
+            $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $file"
+          }
+          $lines | Set-Content -Path "publish/SHA256SUMS.txt" -Encoding utf8
+          Get-Content "publish/SHA256SUMS.txt"
+
+      - name: Upload framework-dependent Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinLock-win-x64-framework-dependent
+          path: |
+            publish/win-x64-framework-dependent/
+            publish/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload standalone single-file Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinLock-win-x64-standalone
+          path: |
+            publish/win-x64-standalone/
+            publish/SHA256SUMS.txt
+          if-no-files-found: error
