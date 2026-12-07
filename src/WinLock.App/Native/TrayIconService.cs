@@ -29,7 +29,7 @@ public sealed class TrayIconService : IDisposable
 
     public TrayIconService()
     {
-        _trayIcon = CreatePadlockIcon();
+        _trayIcon = LoadTrayIcon();
 
         _lockNowItem = new ToolStripMenuItem("Lock Screen Now") { Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         _nativeLockItem = new ToolStripMenuItem("Lock with Windows (Native)");
@@ -106,6 +106,28 @@ public sealed class TrayIconService : IDisposable
 
     private static string TruncateTooltip(string text)
         => text.Length <= 63 ? text : text[..63];
+
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            var uri = new Uri("pack://application:,,,/Assets/WinLock.ico", UriKind.Absolute);
+            var streamInfo = System.Windows.Application.GetResourceStream(uri);
+            if (streamInfo?.Stream is not null)
+            {
+                using (streamInfo.Stream)
+                {
+                    return new Icon(streamInfo.Stream, new Size(32, 32));
+                }
+            }
+        }
+        catch
+        {
+            // Fallback to vector-drawn icon
+        }
+
+        return CreatePadlockIcon();
+    }
 
     private static Icon CreatePadlockIcon()
     {

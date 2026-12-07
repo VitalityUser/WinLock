@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WinLock — App Rule &amp; Schedule"
+        Icon="pack://application:,,,/Assets/WinLock.ico"
         Width="480"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"

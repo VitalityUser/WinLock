@@ -10,6 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>12</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\WinLock.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>WinLock</AssemblyName>
     <RootNamespace>WinLock.App</RootNamespace>
@@ -24,6 +25,11 @@
 
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\WinLock.ico" />
+    <Resource Include="Assets\WinLockLogo.png" />
   </ItemGroup>
 
 </Project>
