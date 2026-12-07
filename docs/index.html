@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WinLock — Free Windows 11 &amp; 10 App Locker, File Vault &amp; Privacy Guard</title>
+  <meta name="description" content="WinLock is a free open-source Windows 11 and Windows 10 App Locker, AES-256 Encrypted File Vault, and Privacy Guard with Custom PIN (Argon2id), Password, Windows Hello biometrics, Scheduled App Locks, and Intruder Alerts by VitalityUser." />
+  <meta name="keywords" content="WinLock, Windows app locker, lock apps on Windows 11, lock apps on Windows 10, password protect Windows apps, Windows Hello app lock, Windows file vault, AES-256 folder lock, privacy guard, Argon2id, VitalityUser" />
+  <meta name="author" content="VitalityUser" />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <link rel="canonical" href="https://vitalityuser.github.io/WinLock/" />
+  <link rel="icon" type="image/png" href="assets/WinLockLogo.png" />
+
+  <!-- Open Graph / Social Sharing -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="WinLock" />
+  <meta property="og:title" content="WinLock — Free Windows 11 &amp; 10 App Locker, File Vault &amp; Privacy Guard" />
+  <meta property="og:description" content="Lock installed Windows apps (Chrome, WhatsApp, Discord, Telegram, or any .exe), encrypt private files &amp; folders, and capture intruder alerts with Argon2id + Windows Hello." />
+  <meta property="og:url" content="https://vitalityuser.github.io/WinLock/" />
+  <meta property="og:image" content="https://vitalityuser.github.io/WinLock/assets/WinLockLogo.png" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="WinLock — Free Windows App Locker &amp; Privacy Vault" />
+  <meta name="twitter:description" content="Lock installed apps, encrypt folders with AES-256, and protect privacy on Windows 10/11 using PIN, password, or Windows Hello." />
+  <meta name="twitter:image" content="https://vitalityuser.github.io/WinLock/assets/WinLockLogo.png" />
+
+  <!-- Structured Data for Google Search & Google AI Overviews -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "WinLock",
+    "alternateName": "WinLock Windows App Locker & Privacy Vault",
+    "applicationCategory": "SecurityApplication",
+    "applicationSubCategory": "App Locker, File Encryption, Screen Lock",
+    "operatingSystem": "Windows 10, Windows 11 (x64)",
+    "softwareVersion": "1.0.0",
+    "url": "https://vitalityuser.github.io/WinLock/",
+    "downloadUrl": "https://github.com/VitalityUser/WinLock/releases/latest",
+    "installUrl": "https://github.com/VitalityUser/WinLock/releases/latest",
+    "image": "https://vitalityuser.github.io/WinLock/assets/WinLockLogo.png",
+    "description": "Free open-source Windows 11 and Windows 10 application locker, encrypted file & folder vault, and hybrid screen lock featuring Argon2id hashing, DPAPI encryption, Windows Hello authentication, scheduled app locks, boss-key panic shortcut, and intruder alert snapshots.",
+    "author": {
+      "@type": "Person",
+      "name": "VitalityUser",
+      "url": "https://github.com/VitalityUser"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "featureList": [
+      "Lock installed Windows apps with Custom PIN, Password, or Windows Hello",
+      "Minimize & Shield and Strict Terminate enforcement modes",
+      "Per-app unlock grace periods and scheduled time-window locks",
+      "AES-256-CBC + HMAC-SHA256 Encrypted File and Folder Vault",
+      "Intruder alerts with optional DPAPI-encrypted webcam snapshot capture",
+      "Idle auto-relock and Ctrl+Alt+H Boss-Key panic hotkey",
+      "Auto-start on Windows boot toggle (Registry Run & Task Scheduler)",
+      "Portable 24-character Recovery Key and tamper-evident SHA-256 audit log"
+    ]
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How do I lock installed apps like Chrome, WhatsApp, or Discord on Windows 11 or Windows 10?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Download and open WinLock.exe. WinLock automatically discovers installed desktop applications from your Start Menu, App Paths, Uninstall registry, and running processes. Toggle Locked next to any app (or click + Add App to pick any .exe) so opening that app requires your Custom PIN, password, or Windows Hello."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does WinLock support Windows Hello fingerprint, face unlock, or Windows PIN?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. WinLock integrates with Windows UserConsentVerifierInterop so you can authenticate using Windows Hello biometrics or your Windows PIN without WinLock ever accessing your OS credentials directly."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can WinLock encrypt private files and folders on Windows?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. WinLock includes a built-in Privacy Vault that encrypts individual files and entire folders using a DPAPI-protected master key with streaming AES-256-CBC and HMAC-SHA256 verification."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What happens if I forget my custom WinLock PIN?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "WinLock lets you generate a one-time 24-character Portable Recovery Key stored as an Argon2id hash inside DPAPI-protected storage. You can use that recovery key in any verification dialog or Settings to reset a forgotten PIN."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can WinLock start automatically when Windows boots?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Use the Auto-Start on Boot toggle on the WinLock Dashboard or enable Windows Task Scheduler On-Logon mode in Security Settings so WinLock launches guarded in the system tray at Windows sign-in."
+        }
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #14161a;
+      --glass: rgba(255, 255, 255, 0.08);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --text: #f8fafc;
+      --muted: #9ca3af;
+      --blue: #0a84ff;
+      --blue-light: #93c5fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 10%, #1d2a44 0%, #14161a 48%, #0d0f13 100%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1040px; margin: 0 auto; padding: 36px 20px 64px; }
+    .hero {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 40px 32px;
+      text-align: center;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .hero img { width: 92px; height: 92px; border-radius: 22px; }
+    h1 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); margin: 14px 0 10px; letter-spacing: -0.02em; }
+    .subtitle { color: #cbd5e1; max-width: 720px; margin: 0 auto 24px; font-size: 1.05rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .btn {
+      display: inline-block;
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 0.95rem;
+    }
+    .btn-primary { background: linear-gradient(135deg, #1a8eff, #0070f0); color: #fff; }
+    .btn-glass { background: rgba(255, 255, 255, 0.1); color: #f1f5f9; border: 1px solid var(--glass-border); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 28px;
+    }
+    .card {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 20px;
+      padding: 20px;
+    }
+    .card h2, .card h3 { margin-top: 0; font-size: 1.1rem; color: #fff; }
+    .card p { margin-bottom: 0; color: var(--muted); font-size: 0.94rem; }
+    section { margin-top: 34px; }
+    h2.section-title { font-size: 1.45rem; margin-bottom: 14px; }
+    .faq-item {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      margin-bottom: 12px;
+    }
+    .faq-item h3 { margin: 0 0 6px; font-size: 1.02rem; color: var(--blue-light); }
+    .faq-item p { margin: 0; color: #cbd5e1; font-size: 0.94rem; }
+    footer {
+      margin-top: 44px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    footer a { color: var(--blue-light); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <img src="assets/WinLockLogo.png" alt="WinLock — Windows App Locker Logo" />
+      <h1>WinLock — Windows 11 &amp; 10 App Locker, File Vault &amp; Privacy Guard</h1>
+      <p class="subtitle">
+        WinLock lets you password-protect or Windows Hello-lock any installed Windows application, encrypt private files and folders with AES-256, and catch unauthorized unlock attempts — all from a frosted dark glass Bento dashboard.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/VitalityUser/WinLock/releases/latest">Download WinLock.exe (v1.0.0)</a>
+        <a class="btn btn-glass" href="https://github.com/VitalityUser/WinLock">View on GitHub</a>
+      </div>
+    </header>
+
+    <section aria-label="Core Features">
+      <h2 class="section-title">Why Use WinLock on Windows 11 &amp; Windows 10?</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Installed App Privacy Guard</h3>
+          <p>Automatically discovers Start Menu, registry, and running apps (Chrome, WhatsApp, Discord, Steam, or any custom .exe) and shields or terminates unauthorized launches until verified.</p>
+        </article>
+        <article class="card">
+          <h3>Argon2id + Windows Hello + DPAPI</h3>
+          <p>Custom PINs and passwords are derived with Argon2id (64 MiB) and wrapped in CurrentUser DPAPI, alongside native Windows Hello fingerprint, face, and PIN prompts.</p>
+        </article>
+        <article class="card">
+          <h3>Per-App Rules &amp; Schedules</h3>
+          <p>Configure per-app unlock grace timers, auto-relock on exit, and scheduled time-window locks across weekdays and overnight hours.</p>
+        </article>
+        <article class="card">
+          <h3>AES-256 Encrypted File Vault</h3>
+          <p>Lock sensitive documents and folders inside WinLock's local privacy vault encrypted with AES-256-CBC + HMAC-SHA256 integrity checks.</p>
+        </article>
+        <article class="card">
+          <h3>Intruder Alerts &amp; Webcam Capture</h3>
+          <p>Logs repeated failed unlock attempts and optionally captures DPAPI-encrypted webcam snapshots viewable only after authentication.</p>
+        </article>
+        <article class="card">
+          <h3>Idle Relock, Boss-Key &amp; Boot Guard</h3>
+          <p>Re-locks apps on idle, provides an instant Ctrl+Alt+H Boss-Key panic shortcut, optionally guards Task Manager/Regedit, and starts at Windows boot.</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-label="Frequently Asked Questions">
+      <h2 class="section-title">Frequently Asked Questions</h2>
+      <article class="faq-item">
+        <h3>How do I lock installed apps like Chrome, WhatsApp, or Discord on Windows 11 or 10?</h3>
+        <p>Run WinLock.exe, find the app in the Installed Applications list (or add any .exe manually), and switch its toggle to Locked. Opening that app immediately prompts for your PIN, password, or Windows Hello.</p>
+      </article>
+      <article class="faq-item">
+        <h3>Does WinLock support Windows Hello biometrics and Windows PIN?</h3>
+        <p>Yes. WinLock delegates biometric and Windows PIN prompts to Windows' official UserConsentVerifierInterop API without reading or storing your OS password.</p>
+      </article>
+      <article class="faq-item">
+        <h3>Can WinLock lock private folders and files?</h3>
+        <p>Yes. Use the Encrypted Privacy Vault tab to lock individual files or entire folders using AES-256-CBC + HMAC-SHA256 with a DPAPI-protected master key.</p>
+      </article>
+      <article class="faq-item">
+        <h3>What if I forget my custom PIN?</h3>
+        <p>Generate a 24-character Portable Recovery Key in Security Settings to verify identity or reset a forgotten PIN without losing access.</p>
+      </article>
+    </section>
+
+    <footer>
+      Developed by <strong>VitalityUser</strong> ·
+      <a href="https://github.com/VitalityUser">github.com/VitalityUser</a> ·
+      <a href="https://github.com/VitalityUser/WinLock/releases/latest">Releases</a>
+    </footer>
+  </main>
+</body>
+</html>

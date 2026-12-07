@@ -1,0 +1,18 @@
+# WinLock — Windows 11 & 10 App Locker, File Vault & Privacy Guard
+
+> WinLock is a free, open-source Windows desktop privacy and security application built with C# / .NET 8 (WPF) by VitalityUser.
+
+## Official Links
+- GitHub Repository: https://github.com/VitalityUser/WinLock
+- Download Latest Release (WinLock.exe): https://github.com/VitalityUser/WinLock/releases/latest
+- Landing Page: https://vitalityuser.github.io/WinLock/
+- Developer Profile: https://github.com/VitalityUser
+
+## Core Capabilities
+- **Installed App Locker (Windows 10 / 11 x64):** Discovers installed apps from Start Menu shortcuts, App Paths, 32/64-bit Uninstall registry, and running processes, plus manual `.exe` selection. Supports **Minimize & Shield** and **Strict Terminate** enforcement modes.
+- **Authentication:** Custom PIN/password hashed with **Argon2id v1.3 (64 MiB)** and stored via **Windows DPAPI (CurrentUser)**, plus native **Windows Hello** (`UserConsentVerifierInterop`) and a **24-character Portable Recovery Key**.
+- **Per-App Rules & Time-Window Schedules:** Custom unlock grace minutes, auto-relock on app exit, and day/time lock schedules (daytime and overnight).
+- **Encrypted File & Folder Vault:** Streaming **AES-256-CBC + HMAC-SHA256** encryption for private files and folders.
+- **Intruder Alerts:** Logs repeated failed unlock attempts and optionally captures DPAPI-encrypted webcam snapshots.
+- **Idle Auto-Relock & Boss-Key:** Mouse/keyboard idle auto-relock, `Ctrl+Alt+H` Boss-Key panic relock, optional `Taskmgr.exe` / `regedit.exe` anti-tamper guard, and one-click Auto-Start on Windows Boot (`HKCU\Run` or Task Scheduler `On-Logon`).
+- **Tamper-Evident Audit Log:** Append-only SHA-256 hash-chained `audit.jsonl`.
