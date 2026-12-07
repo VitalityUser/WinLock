@@ -134,6 +134,12 @@
                                 Click="NativeWindowsLockButton_Click" />
                     </StackPanel>
                 </Border>
+
+                <TextBlock Text="WinLock · Dev : VitalityUser (github.com/VitalityUser)"
+                           FontSize="11"
+                           Foreground="#64748B"
+                           HorizontalAlignment="Center"
+                           Margin="0,16,0,0" />
             </StackPanel>
         </Grid>
 
@@ -142,6 +148,7 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.72">
                 <TextBlock Text="WinLock" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#93C5FD" />
                 <TextBlock Text="Screen locked — unlock on primary display" FontSize="14" Foreground="#94A3B8" Margin="0,6,0,0" />
+                <TextBlock Text="Dev : VitalityUser" FontSize="11" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,10,0,0" />
             </StackPanel>
         </Grid>
     </Grid>

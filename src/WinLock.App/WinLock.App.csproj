@@ -16,7 +16,11 @@
     <RootNamespace>WinLock.App</RootNamespace>
     <Version>1.0.0</Version>
     <Product>WinLock</Product>
-    <Description>Secure hybrid Windows screen lock utility supporting native Windows Lock, Windows Hello, and Argon2id + DPAPI custom credentials.</Description>
+    <Authors>VitalityUser</Authors>
+    <Company>VitalityUser</Company>
+    <PackageProjectUrl>https://github.com/VitalityUser/WinLock</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/VitalityUser/WinLock</RepositoryUrl>
+    <Description>Secure Windows App Locker, AES-256 Privacy Vault, and Hybrid Screen Lock by VitalityUser (https://github.com/VitalityUser).</Description>
   </PropertyGroup>
 
   <ItemGroup>

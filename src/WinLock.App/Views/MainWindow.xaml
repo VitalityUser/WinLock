@@ -1798,6 +1798,16 @@
                                     <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="#E2E8F0">
                                         App lock rules, recovery key verifiers, intruder captures, and custom credentials are encrypted at rest with Windows DPAPI (CurrentUser) and hashed with Argon2id (64 MiB). Vaulted files and folders are encrypted with AES-256-CBC + HMAC-SHA256. The background App Privacy Guard hooks Windows foreground changes and process launches to shield locked applications, while every event is recorded in a tamper-evident SHA-256 hash-chained audit log.
                                     </TextBlock>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <TextBlock Text="Dev : VitalityUser  ·  " FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                                        <Button Cursor="Hand" Click="OpenDeveloperGitHub_Click" ToolTip="Open https://github.com/VitalityUser">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <TextBlock Text="https://github.com/VitalityUser" FontSize="12" Foreground="#93C5FD" TextDecorations="Underline" />
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -2001,12 +2011,33 @@
                                FontSize="12"
                                Foreground="#CBD5E1"
                                VerticalAlignment="Center" />
-                    <TextBlock DockPanel.Dock="Right"
-                               HorizontalAlignment="Right"
-                               Text="Closing hides to system tray so app protection stays active."
-                               FontSize="11.5"
-                               Foreground="#8B94A3"
-                               VerticalAlignment="Center" />
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="Closing hides to tray · "
+                                   FontSize="11.5"
+                                   Foreground="#8B94A3"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="Dev : VitalityUser · "
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#CBD5E1"
+                                   VerticalAlignment="Center" />
+                        <Button Cursor="Hand"
+                                VerticalAlignment="Center"
+                                ToolTip="Open https://github.com/VitalityUser"
+                                Click="OpenDeveloperGitHub_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <TextBlock Text="github.com/VitalityUser"
+                                               FontSize="11.5"
+                                               Foreground="#93C5FD"
+                                               TextDecorations="Underline" />
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
                 </DockPanel>
             </Grid>
         </Border>

@@ -930,6 +930,21 @@ public partial class MainWindow : Window
 
     private void HideToTray_Click(object sender, RoutedEventArgs e) => Close();
 
+    private void OpenDeveloperGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/VitalityUser")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            SetFooter("Could not open browser for https://github.com/VitalityUser.", isError: true);
+        }
+    }
+
     // Screen lock & security handlers
     private void RefreshHotkeyStatusLabels()
     {
