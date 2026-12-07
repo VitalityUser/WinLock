@@ -134,6 +134,7 @@ public partial class App : System.Windows.Application
         _trayService.UpdateAppGuardSummary(_coordinator.GetAppLockRules().Rules.Count(r => r.IsLocked));
 
         AppSettings settings = _coordinator.GetSettings();
+        _startupService.SyncIfEnabled(settings.StartWithWindows);
         HotkeyRegistrationStatus hotkeyStatus = _hotkeyService.ApplyBindings(
             settings.LockHotkey,
             settings.NativeLockHotkey);

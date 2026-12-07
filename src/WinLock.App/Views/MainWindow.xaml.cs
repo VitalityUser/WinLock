@@ -210,7 +210,9 @@ public partial class MainWindow : Window
         RequireAuthExitCheck.IsChecked = settings.RequireAuthToExit;
         RequireAuthSettingsCheck.IsChecked = settings.RequireAuthForSettings;
         CoverAllMonitorsCheck.IsChecked = settings.CoverAllMonitors;
-        StartWithWindowsCheck.IsChecked = _startupService.IsEnabled() || settings.StartWithWindows;
+        bool autoStartEnabled = _startupService.IsEnabled();
+        StartWithWindowsCheck.IsChecked = autoStartEnabled;
+        AutoStartBootToggleBtn.Tag = autoStartEnabled ? "True" : "False";
         StartMinimizedCheck.IsChecked = settings.StartMinimizedToTray;
 
         SelectComboByTag(LockModeCombo, settings.LockMode.ToString());
@@ -709,6 +711,31 @@ public partial class MainWindow : Window
         await RefreshAllAsync();
     }
 
+    private async void AutoStartBootToggleBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool currentlyEnabled = _startupService.IsEnabled();
+        if (currentlyEnabled && !await VerifyMasterAuthIfRequiredAsync(
+            "Disable Auto-Start on Boot",
+            "Verify your identity before disabling WinLock automatic startup on Windows boot."))
+        {
+            return;
+        }
+
+        bool nextEnabled = !currentlyEnabled;
+        if (!_startupService.SetEnabled(nextEnabled))
+        {
+            SetFooter("Failed to update Windows startup registry entry.", isError: true);
+            return;
+        }
+
+        AppSettings updated = _coordinator.GetSettings() with { StartWithWindows = nextEnabled };
+        _coordinator.UpdateSettings(updated);
+        SetFooter(nextEnabled
+            ? "Auto-start enabled: WinLock will launch guarded in tray at Windows boot/sign-in."
+            : "Auto-start on Windows boot disabled.");
+        await RefreshAllAsync();
+    }
+
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text)
@@ -971,7 +998,7 @@ public partial class MainWindow : Window
         _ = RefreshAllAsync();
     }
 
-    private void SaveSettingsButton_Click(object sender, RoutedEventArgs e)
+    private async void SaveSettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(AppUnlockMinutesBox.Text, out int unlockMinutes) ||
             !int.TryParse(MaxAttemptsBox.Text, out int maxAttempts) ||
@@ -989,6 +1016,13 @@ public partial class MainWindow : Window
 
         AppSettings current = _coordinator.GetSettings();
         bool startWithWindows = StartWithWindowsCheck.IsChecked == true;
+        if (current.StartWithWindows && !startWithWindows && !await VerifyMasterAuthIfRequiredAsync(
+            "Disable Auto-Start on Boot",
+            "Verify your identity before disabling WinLock automatic startup on Windows boot."))
+        {
+            StartWithWindowsCheck.IsChecked = true;
+            return;
+        }
 
         AppSettings updated = current with
         {

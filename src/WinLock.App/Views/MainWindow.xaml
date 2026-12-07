@@ -1185,6 +1185,61 @@
                                                FontSize="11"
                                                Foreground="#9CA3AF"
                                                TextWrapping="Wrap" />
+
+                                    <Border Height="1" Background="#24FFFFFF" Margin="0,10,0,10" />
+
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="Auto-Start on Boot" FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                            <TextBlock Text="Launch guard in tray on Windows sign-in" FontSize="10.5" Foreground="#9CA3AF" />
+                                        </StackPanel>
+
+                                        <Button x:Name="AutoStartBootToggleBtn"
+                                                DockPanel.Dock="Right"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Tag="False"
+                                                Cursor="Hand"
+                                                ToolTip="Toggle automatic WinLock launch at Windows boot/sign-in"
+                                                Click="AutoStartBootToggleBtn_Click">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="BootStateText"
+                                                                   Text="Off"
+                                                                   FontSize="11"
+                                                                   Foreground="#94A3B8"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,6,0" />
+                                                        <Border x:Name="Track"
+                                                                Width="42"
+                                                                Height="22"
+                                                                CornerRadius="11"
+                                                                Background="#2EFFFFFF"
+                                                                BorderBrush="#3AFFFFFF"
+                                                                BorderThickness="1"
+                                                                Padding="2">
+                                                            <Ellipse x:Name="Knob"
+                                                                     Width="16"
+                                                                     Height="16"
+                                                                     Fill="#E2E8F0"
+                                                                     HorizontalAlignment="Left" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="Tag" Value="True">
+                                                            <Setter TargetName="Track" Property="Background" Value="#0A84FF" />
+                                                            <Setter TargetName="Track" Property="BorderBrush" Value="#55FFFFFF" />
+                                                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                                            <Setter TargetName="Knob" Property="Fill" Value="#FFFFFF" />
+                                                            <Setter TargetName="BootStateText" Property="Text" Value="On" />
+                                                            <Setter TargetName="BootStateText" Property="Foreground" Value="#93C5FD" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
 
