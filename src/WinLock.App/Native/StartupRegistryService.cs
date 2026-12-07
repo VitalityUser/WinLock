@@ -1,19 +1,26 @@
 using System;
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace WinLock.App.Native;
 
 /// <summary>
-/// Manages the current-user Windows sign-in/boot startup registry entry for WinLock,
-/// including Windows 10/11 Task Manager StartupApproved state synchronization.
+/// Manages current-user Windows boot/sign-in startup via either HKCU\...\Run (with StartupApproved sync)
+/// or Windows Task Scheduler On-Logon registration for faster startup.
 /// </summary>
 public sealed class StartupRegistryService
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string StartupApprovedRunPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string ValueName = "WinLock";
+    private const string ScheduledTaskName = "WinLockGuard";
 
     public bool IsEnabled()
+    {
+        return IsRegistryRunEnabled() || IsScheduledTaskEnabled();
+    }
+
+    public bool IsRegistryRunEnabled()
     {
         try
         {
@@ -23,11 +30,9 @@ public sealed class StartupRegistryService
                 return false;
             }
 
-            // If Task Manager disabled the entry via StartupApproved\Run, reflect that accurately.
             using RegistryKey? approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRunPath, writable: false);
             if (approvedKey?.GetValue(ValueName) is byte[] state && state.Length > 0)
             {
-                // 0x02 and 0x06 indicate enabled; odd values (0x01, 0x03) indicate disabled.
                 return (state[0] & 0x01) == 0;
             }
 
@@ -39,7 +44,67 @@ public sealed class StartupRegistryService
         }
     }
 
-    public bool SetEnabled(bool enabled)
+    public bool IsScheduledTaskEnabled()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo("schtasks.exe", $"/Query /TN \"{ScheduledTaskName}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (proc is null)
+            {
+                return false;
+            }
+
+            proc.WaitForExit(2500);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool SetEnabled(bool enabled, bool useTaskScheduler = false)
+    {
+        if (!enabled)
+        {
+            bool regOk = SetRegistryRunEnabled(false);
+            DeleteScheduledTask();
+            return regOk;
+        }
+
+        if (useTaskScheduler)
+        {
+            if (CreateOrUpdateScheduledTask())
+            {
+                SetRegistryRunEnabled(false);
+                return true;
+            }
+
+            // Graceful fallback to HKCU\Run if schtasks is restricted by policy
+            return SetRegistryRunEnabled(true);
+        }
+
+        DeleteScheduledTask();
+        return SetRegistryRunEnabled(true);
+    }
+
+    public void SyncIfEnabled(bool settingEnabled, bool useTaskScheduler = false)
+    {
+        if (!settingEnabled)
+        {
+            return;
+        }
+
+        SetEnabled(true, useTaskScheduler);
+    }
+
+    private static bool SetRegistryRunEnabled(bool enabled)
     {
         try
         {
@@ -74,16 +139,54 @@ public sealed class StartupRegistryService
         }
     }
 
-    public void SyncIfEnabled(bool settingEnabled)
+    private static bool CreateOrUpdateScheduledTask()
     {
-        if (!settingEnabled && !IsEnabled())
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
         {
-            return;
+            return false;
         }
 
-        if (settingEnabled)
+        try
         {
-            SetEnabled(true);
+            string args = $"/Create /TN \"{ScheduledTaskName}\" /TR \"\\\"{exePath}\\\" --minimized\" /SC ONLOGON /RL LIMITED /F";
+            using var proc = Process.Start(new ProcessStartInfo("schtasks.exe", args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (proc is null)
+            {
+                return false;
+            }
+
+            proc.WaitForExit(3500);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void DeleteScheduledTask()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo("schtasks.exe", $"/Delete /TN \"{ScheduledTaskName}\" /F")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            proc?.WaitForExit(2500);
+        }
+        catch
+        {
+            // Ignore cleanup failure
         }
     }
 
@@ -108,7 +211,7 @@ public sealed class StartupRegistryService
         }
         catch
         {
-            // Best-effort; Run key remains primary startup registration.
+            // Ignore
         }
     }
 
@@ -121,7 +224,7 @@ public sealed class StartupRegistryService
         }
         catch
         {
-            // Ignore cleanup failure
+            // Ignore
         }
     }
 }

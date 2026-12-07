@@ -1,9 +1,11 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using WinLock.App.Native;
 using WinLock.Core.Models;
 using WinLock.Core.Security;
 using WinLock.Core.Services;
@@ -155,6 +157,11 @@ public partial class AppUnlockWindow : Window
         }
 
         _coordinator.RecordAppUnlockFailed(_rule.Id, result.Message);
+        _ = Task.Run(() => IntruderCaptureHelper.TryRecordFailureAsync(
+            _coordinator,
+            _rule.DisplayName,
+            "CustomCredential",
+            result.ConsecutiveFailures));
         ShowError(result.Message);
         UpdateLockoutState();
         SecretBox.Focus();

@@ -8,24 +8,29 @@ namespace WinLock.App.Native;
 public sealed record HotkeyRegistrationStatus(
     bool LockRegistered,
     bool NativeLockRegistered,
+    bool BossKeyRegistered,
     string? WarningMessage);
 
 /// <summary>
-/// Registers and listens for Win32 global hotkeys on a hidden message-only HWND.
+/// Registers and listens for Win32 global hotkeys (Quick Lock, Native Lock, and Boss-Key Panic)
+/// on a hidden message-only HWND.
 /// </summary>
 public sealed class GlobalHotkeyService : IDisposable
 {
     private const int IdLock = 9001;
     private const int IdNativeLock = 9002;
+    private const int IdBossKey = 9003;
     private const uint ModNoRepeat = 0x4000;
 
     private HwndSource? _hwndSource;
     private bool _lockRegistered;
     private bool _nativeLockRegistered;
+    private bool _bossKeyRegistered;
     private bool _disposed;
 
     public event EventHandler? LockHotkeyPressed;
     public event EventHandler? NativeLockHotkeyPressed;
+    public event EventHandler? BossKeyHotkeyPressed;
 
     public void Initialize()
     {
@@ -48,20 +53,23 @@ public sealed class GlobalHotkeyService : IDisposable
         _hwndSource.AddHook(WndProc);
     }
 
-    public HotkeyRegistrationStatus ApplyBindings(HotkeyBinding lockBinding, HotkeyBinding nativeLockBinding)
+    public HotkeyRegistrationStatus ApplyBindings(
+        HotkeyBinding lockBinding,
+        HotkeyBinding nativeLockBinding,
+        HotkeyBinding? bossKeyBinding = null)
     {
         ArgumentNullException.ThrowIfNull(lockBinding);
         ArgumentNullException.ThrowIfNull(nativeLockBinding);
 
         if (_disposed)
         {
-            return new HotkeyRegistrationStatus(false, false, "Hotkey service is disposed.");
+            return new HotkeyRegistrationStatus(false, false, false, "Hotkey service is disposed.");
         }
 
         Initialize();
         if (_hwndSource is null)
         {
-            return new HotkeyRegistrationStatus(false, false, "Failed to initialize hidden hotkey window.");
+            return new HotkeyRegistrationStatus(false, false, false, "Failed to initialize hidden hotkey window.");
         }
 
         IntPtr hwnd = _hwndSource.Handle;
@@ -103,9 +111,28 @@ public sealed class GlobalHotkeyService : IDisposable
             warnings.Add("Native Lock hotkey configuration is invalid.");
         }
 
+        HotkeyBinding effectiveBoss = bossKeyBinding ?? HotkeyBinding.DefaultBossKey;
+        if (effectiveBoss.IsValid())
+        {
+            _bossKeyRegistered = NativeMethods.RegisterHotKey(
+                hwnd,
+                IdBossKey,
+                (uint)effectiveBoss.Modifiers | ModNoRepeat,
+                effectiveBoss.VirtualKey);
+            if (!_bossKeyRegistered)
+            {
+                warnings.Add($"Boss-Key hotkey ({effectiveBoss.ToDisplayString()}) is already in use by another app.");
+            }
+        }
+        else
+        {
+            warnings.Add("Boss-Key hotkey configuration is invalid.");
+        }
+
         return new HotkeyRegistrationStatus(
             _lockRegistered,
             _nativeLockRegistered,
+            _bossKeyRegistered,
             warnings.Count == 0 ? null : string.Join(" ", warnings));
     }
 
@@ -127,6 +154,12 @@ public sealed class GlobalHotkeyService : IDisposable
             NativeMethods.UnregisterHotKey(hwnd, IdNativeLock);
             _nativeLockRegistered = false;
         }
+
+        if (_bossKeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(hwnd, IdBossKey);
+            _bossKeyRegistered = false;
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -143,6 +176,11 @@ public sealed class GlobalHotkeyService : IDisposable
             {
                 handled = true;
                 NativeLockHotkeyPressed?.Invoke(this, EventArgs.Empty);
+            }
+            else if (id == IdBossKey)
+            {
+                handled = true;
+                BossKeyHotkeyPressed?.Invoke(this, EventArgs.Empty);
             }
         }
 

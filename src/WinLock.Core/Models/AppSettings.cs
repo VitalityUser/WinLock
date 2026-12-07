@@ -9,6 +9,7 @@ public sealed record AppSettings
     public LockMode LockMode { get; init; } = LockMode.Hybrid;
     public HotkeyBinding LockHotkey { get; init; } = HotkeyBinding.DefaultLock;
     public HotkeyBinding NativeLockHotkey { get; init; } = HotkeyBinding.DefaultNativeLock;
+    public HotkeyBinding BossKeyHotkey { get; init; } = HotkeyBinding.DefaultBossKey;
 
     public int MaxFailedAttemptsBeforeLockout { get; init; } = 5;
     public int AutoEscalateToWindowsLockAttempts { get; init; } = 10;
@@ -26,6 +27,16 @@ public sealed record AppSettings
     public bool RelockAppsOnScreenLock { get; init; } = true;
     public int DefaultAppUnlockMinutes { get; init; } = 0;
 
+    public int IdleRelockMinutes { get; init; } = 0;
+    public bool IdleLockScreen { get; init; } = false;
+
+    public bool CaptureIntruderAlerts { get; init; } = true;
+    public bool CaptureIntruderPhoto { get; init; } = true;
+    public int IntruderAlertThreshold { get; init; } = 2;
+
+    public bool ProtectSystemAdminTools { get; init; } = false;
+    public bool UseTaskSchedulerStartup { get; init; } = false;
+
     public static AppSettings CreateDefault() => new();
 
     /// <summary>
@@ -42,6 +53,7 @@ public sealed record AppSettings
 
         var lockHotkey = LockHotkey ?? HotkeyBinding.DefaultLock;
         var nativeHotkey = NativeLockHotkey ?? HotkeyBinding.DefaultNativeLock;
+        var bossHotkey = BossKeyHotkey ?? HotkeyBinding.DefaultBossKey;
 
         if (!lockHotkey.IsValid())
         {
@@ -53,11 +65,23 @@ public sealed record AppSettings
             errors.Add("Native Windows Lock hotkey must include at least one modifier and a valid key (and cannot be Ctrl+Alt+Del).");
         }
 
+        if (!bossHotkey.IsValid())
+        {
+            errors.Add("Boss-Key hotkey must include at least one modifier and a valid key (and cannot be Ctrl+Alt+Del).");
+        }
+
         if (lockHotkey.IsValid() && nativeHotkey.IsValid() &&
             lockHotkey.Modifiers == nativeHotkey.Modifiers &&
             lockHotkey.VirtualKey == nativeHotkey.VirtualKey)
         {
             errors.Add("Quick Lock hotkey and Native Windows Lock hotkey must be distinct.");
+        }
+
+        if (bossHotkey.IsValid() &&
+            ((lockHotkey.IsValid() && bossHotkey.Modifiers == lockHotkey.Modifiers && bossHotkey.VirtualKey == lockHotkey.VirtualKey) ||
+             (nativeHotkey.IsValid() && bossHotkey.Modifiers == nativeHotkey.Modifiers && bossHotkey.VirtualKey == nativeHotkey.VirtualKey)))
+        {
+            errors.Add("Boss-Key hotkey must be distinct from Quick Lock and Native Windows Lock hotkeys.");
         }
 
         if (MaxFailedAttemptsBeforeLockout is < 1 or > 20)
@@ -86,22 +110,37 @@ public sealed record AppSettings
             errors.Add("Default app unlock grace period must be between 0 and 1440 minutes.");
         }
 
+        if (IdleRelockMinutes is < 0 or > 1440)
+        {
+            errors.Add("Idle auto-relock timeout must be between 0 and 1440 minutes.");
+        }
+
+        if (IntruderAlertThreshold is < 1 or > 20)
+        {
+            errors.Add("Intruder alert threshold must be between 1 and 20 failed attempts.");
+        }
+
         var normalizedMaxAttempts = Math.Clamp(MaxFailedAttemptsBeforeLockout, 1, 20);
         var normalizedEscalate = Math.Clamp(AutoEscalateToWindowsLockAttempts, normalizedMaxAttempts, 50);
         var normalizedBaseLockout = Math.Clamp(BaseLockoutSeconds, 5, 300);
         var normalizedMaxLockout = Math.Clamp(MaxLockoutSeconds, normalizedBaseLockout, 86400);
         var normalizedUnlockMinutes = Math.Clamp(DefaultAppUnlockMinutes, 0, 1440);
+        var normalizedIdleMinutes = Math.Clamp(IdleRelockMinutes, 0, 1440);
+        var normalizedIntruderThreshold = Math.Clamp(IntruderAlertThreshold, 1, 20);
 
         var normalized = this with
         {
             LockMode = Enum.IsDefined(LockMode) ? LockMode : LockMode.Hybrid,
             LockHotkey = lockHotkey.IsValid() ? lockHotkey : HotkeyBinding.DefaultLock,
             NativeLockHotkey = nativeHotkey.IsValid() ? nativeHotkey : HotkeyBinding.DefaultNativeLock,
+            BossKeyHotkey = bossHotkey.IsValid() ? bossHotkey : HotkeyBinding.DefaultBossKey,
             MaxFailedAttemptsBeforeLockout = normalizedMaxAttempts,
             AutoEscalateToWindowsLockAttempts = normalizedEscalate,
             BaseLockoutSeconds = normalizedBaseLockout,
             MaxLockoutSeconds = normalizedMaxLockout,
-            DefaultAppUnlockMinutes = normalizedUnlockMinutes
+            DefaultAppUnlockMinutes = normalizedUnlockMinutes,
+            IdleRelockMinutes = normalizedIdleMinutes,
+            IntruderAlertThreshold = normalizedIntruderThreshold
         };
 
         return new SettingsValidationResult(errors.Count == 0, errors, normalized);

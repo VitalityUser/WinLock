@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
     private LockScreenManager? _lockScreenManager;
     private InstalledAppDiscoveryService? _discoveryService;
     private AppGuardService? _appGuardService;
+    private FileVaultService? _fileVaultService;
     private GlobalHotkeyService? _hotkeyService;
     private TrayIconService? _trayService;
     private StartupRegistryService? _startupService;
@@ -70,6 +71,9 @@ public partial class App : System.Windows.Application
         var auditLogger = new AuditLogger(dataDir, clock);
         var systemLockProvider = new WindowsSystemLockProvider();
         var appLockStore = new AppLockStore(dataDir, protector);
+        var recoveryKeyStore = new RecoveryKeyStore(dataDir, protector);
+        var intruderAlertStore = new IntruderAlertStore(dataDir, protector);
+        _fileVaultService = new FileVaultService(dataDir, protector, clock);
 
         _coordinator = new LockCoordinator(
             settingsStore,
@@ -80,7 +84,9 @@ public partial class App : System.Windows.Application
             auditLogger,
             systemLockProvider,
             clock,
-            appLockStore);
+            appLockStore,
+            recoveryKeyStore,
+            intruderAlertStore);
 
         _keyboardInterceptor = new KeyboardInterceptor();
         _lockScreenManager = new LockScreenManager(_coordinator, _keyboardInterceptor);
@@ -97,7 +103,8 @@ public partial class App : System.Windows.Application
             _startupService,
             _trayService,
             _discoveryService,
-            _appGuardService);
+            _appGuardService,
+            _fileVaultService);
 
         _hotkeyService.LockHotkeyPressed += async (_, _) => await TriggerLockAsync(null);
         _hotkeyService.NativeLockHotkeyPressed += (_, _) =>
@@ -108,6 +115,17 @@ public partial class App : System.Windows.Application
                 _coordinator.RelockAllApps("Screen locked");
             }
         };
+        _hotkeyService.BossKeyHotkeyPressed += (_, _) =>
+        {
+            int relocked = _appGuardService.TriggerBossKeyPanic();
+            _trayService.ShowNotification(
+                "WinLock Boss-Key Activated",
+                relocked > 0
+                    ? $"Shielded and re-locked {relocked} app session(s)."
+                    : "All protected apps shielded.");
+        };
+
+        _appGuardService.IdleScreenLockRequested += async (_, _) => await TriggerLockAsync(null);
 
         _trayService.LockNowRequested += async (_, _) => await TriggerLockAsync(null);
         _trayService.NativeLockRequested += (_, _) =>
@@ -134,10 +152,11 @@ public partial class App : System.Windows.Application
         _trayService.UpdateAppGuardSummary(_coordinator.GetAppLockRules().Rules.Count(r => r.IsLocked));
 
         AppSettings settings = _coordinator.GetSettings();
-        _startupService.SyncIfEnabled(settings.StartWithWindows);
+        _startupService.SyncIfEnabled(settings.StartWithWindows, settings.UseTaskSchedulerStartup);
         HotkeyRegistrationStatus hotkeyStatus = _hotkeyService.ApplyBindings(
             settings.LockHotkey,
-            settings.NativeLockHotkey);
+            settings.NativeLockHotkey,
+            settings.BossKeyHotkey);
 
         _trayService.UpdateHotkeys(
             settings.LockHotkey.ToDisplayString(),

@@ -24,7 +24,15 @@ public enum AuditEventType
     AppLaunchBlocked = 16,
     AppAccessUnlocked = 17,
     AppAccessUnlockFailed = 18,
-    AllAppsRelocked = 19
+    AllAppsRelocked = 19,
+    BossKeyTriggered = 20,
+    IdleRelockTriggered = 21,
+    IntruderAlertRecorded = 22,
+    RecoveryKeyGenerated = 23,
+    RecoveryKeyUsed = 24,
+    VaultItemLocked = 25,
+    VaultItemRestored = 26,
+    AdminToolsGuardToggled = 27
 }
 
 /// <summary>

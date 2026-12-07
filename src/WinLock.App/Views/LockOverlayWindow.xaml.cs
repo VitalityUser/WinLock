@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -182,10 +183,20 @@ public partial class LockOverlayWindow : Window
 
         if (result.EscalatedToNativeLock)
         {
+            _ = Task.Run(() => IntruderCaptureHelper.TryRecordFailureAsync(
+                _coordinator,
+                "Workstation Lock Screen",
+                "CustomCredential",
+                result.ConsecutiveFailures));
             SwitchedToNativeLock?.Invoke(this, EventArgs.Empty);
             return;
         }
 
+        _ = Task.Run(() => IntruderCaptureHelper.TryRecordFailureAsync(
+            _coordinator,
+            "Workstation Lock Screen",
+            "CustomCredential",
+            result.ConsecutiveFailures));
         ShowStatusBanner(result.Message, isWarning: true);
         UpdateClockAndLockoutState();
         SecretInput.Focus();

@@ -55,9 +55,108 @@ public sealed record LockedAppRule
     public AppGuardAction GuardAction { get; init; } = AppGuardAction.MinimizeAndPrompt;
     public bool RelockOnExit { get; init; } = true;
     public int UnlockGraceMinutes { get; init; } = 0;
+    public bool ScheduleEnabled { get; init; } = false;
+    public string ScheduleStartTime { get; init; } = "09:00";
+    public string ScheduleEndTime { get; init; } = "17:00";
+    public int ScheduleDaysMask { get; init; } = 127;
     public DateTimeOffset AddedUtc { get; init; }
     public DateTimeOffset? LastBlockedUtc { get; init; }
     public long BlockedCount { get; init; }
+}
+
+/// <summary>
+/// Evaluates per-application time-window schedules (supporting same-day and overnight ranges).
+/// </summary>
+public static class AppScheduleEvaluator
+{
+    public const int AllDaysMask = 127; // Bits 0..6 correspond to DayOfWeek (Sunday=0..Saturday=6)
+
+    public static bool IsDaySelected(int mask, DayOfWeek day)
+        => (mask & (1 << (int)day)) != 0;
+
+    public static int ToggleDay(int mask, DayOfWeek day, bool enabled)
+    {
+        int bit = 1 << (int)day;
+        return enabled ? (mask | bit) : (mask & ~bit);
+    }
+
+    public static bool TryParseTime(string? value, out TimeSpan result)
+    {
+        if (!string.IsNullOrWhiteSpace(value) &&
+            TimeSpan.TryParseExact(value.Trim(), new[] { @"hh\:mm", @"h\:mm" }, null, out result) &&
+            result >= TimeSpan.Zero &&
+            result < TimeSpan.FromDays(1))
+        {
+            return true;
+        }
+
+        result = TimeSpan.Zero;
+        return false;
+    }
+
+    public static bool IsRuleActiveAt(LockedAppRule rule, DateTimeOffset localNow)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+
+        if (!rule.IsLocked)
+        {
+            return false;
+        }
+
+        if (!rule.ScheduleEnabled)
+        {
+            return true;
+        }
+
+        int mask = rule.ScheduleDaysMask & AllDaysMask;
+        if (mask == 0)
+        {
+            return false;
+        }
+
+        if (!TryParseTime(rule.ScheduleStartTime, out TimeSpan start) ||
+            !TryParseTime(rule.ScheduleEndTime, out TimeSpan end))
+        {
+            // Fail closed if schedule strings are malformed.
+            return true;
+        }
+
+        TimeSpan tod = localNow.TimeOfDay;
+        if (start == end)
+        {
+            return IsDaySelected(mask, localNow.DayOfWeek);
+        }
+
+        if (start < end)
+        {
+            return IsDaySelected(mask, localNow.DayOfWeek) && tod >= start && tod < end;
+        }
+
+        // Overnight window (e.g. 22:00 -> 06:00)
+        if (tod >= start && IsDaySelected(mask, localNow.DayOfWeek))
+        {
+            return true;
+        }
+
+        if (tod < end && IsDaySelected(mask, localNow.AddDays(-1).DayOfWeek))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    public static string FormatScheduleSummary(LockedAppRule rule)
+    {
+        if (!rule.ScheduleEnabled)
+        {
+            return "Always active";
+        }
+
+        string start = string.IsNullOrWhiteSpace(rule.ScheduleStartTime) ? "09:00" : rule.ScheduleStartTime;
+        string end = string.IsNullOrWhiteSpace(rule.ScheduleEndTime) ? "17:00" : rule.ScheduleEndTime;
+        return $"{start}–{end}";
+    }
 }
 
 /// <summary>

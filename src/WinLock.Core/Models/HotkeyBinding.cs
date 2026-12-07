@@ -38,6 +38,13 @@ public sealed record HotkeyBinding
         KeyName = "L"
     };
 
+    public static HotkeyBinding DefaultBossKey => new()
+    {
+        Modifiers = HotkeyModifiers.Control | HotkeyModifiers.Alt,
+        VirtualKey = 0x48, // 'H'
+        KeyName = "H"
+    };
+
     /// <summary>
     /// Ensures at least one modifier key and a valid non-zero virtual key code are configured.
     /// Avoids bare printable keys or Windows-reserved Ctrl+Alt+Del.

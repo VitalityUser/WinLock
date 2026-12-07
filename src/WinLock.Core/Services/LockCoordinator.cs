@@ -35,12 +35,20 @@ public sealed record AppLockRuleSnapshot(
     IReadOnlyList<LockedAppRule> Rules,
     bool Tampered);
 
+public sealed record RecoveryKeyGenerationResult(
+    bool Succeeded,
+    string? FormattedRecoveryKey = null,
+    string? ErrorMessage = null);
+
 /// <summary>
 /// Central security coordinator connecting policy validation, KDF verification,
-/// encrypted credential/lockout/app-lock storage, audit logging, and native Windows locking.
+/// encrypted credential/lockout/app-lock/recovery/intruder storage, audit logging, and native Windows locking.
 /// </summary>
 public sealed class LockCoordinator
 {
+    public const string AdminTaskMgrRuleId = "admin:taskmgr.exe";
+    public const string AdminRegeditRuleId = "admin:regedit.exe";
+
     private readonly SettingsStore _settingsStore;
     private readonly CredentialStore _credentialStore;
     private readonly IPasswordHasher _passwordHasher;
@@ -50,6 +58,8 @@ public sealed class LockCoordinator
     private readonly ISystemLockProvider _systemLockProvider;
     private readonly IClock _clock;
     private readonly AppLockStore? _appLockStore;
+    private readonly RecoveryKeyStore? _recoveryKeyStore;
+    private readonly IntruderAlertStore? _intruderAlertStore;
     private readonly AppSessionTracker _appSessions;
     private readonly object _appRulesSync = new();
     private List<LockedAppRule>? _cachedAppRules;
@@ -63,7 +73,9 @@ public sealed class LockCoordinator
         AuditLogger auditLogger,
         ISystemLockProvider systemLockProvider,
         IClock clock,
-        AppLockStore? appLockStore = null)
+        AppLockStore? appLockStore = null,
+        RecoveryKeyStore? recoveryKeyStore = null,
+        IntruderAlertStore? intruderAlertStore = null)
     {
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _credentialStore = credentialStore ?? throw new ArgumentNullException(nameof(credentialStore));
@@ -74,6 +86,8 @@ public sealed class LockCoordinator
         _systemLockProvider = systemLockProvider ?? throw new ArgumentNullException(nameof(systemLockProvider));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _appLockStore = appLockStore;
+        _recoveryKeyStore = recoveryKeyStore;
+        _intruderAlertStore = intruderAlertStore;
         _appSessions = new AppSessionTracker(_clock);
     }
 
@@ -525,7 +539,11 @@ public sealed class LockCoordinator
         bool isLocked,
         AppGuardAction guardAction = AppGuardAction.MinimizeAndPrompt,
         bool relockOnExit = true,
-        int? unlockGraceMinutes = null)
+        int? unlockGraceMinutes = null,
+        bool? scheduleEnabled = null,
+        string? scheduleStartTime = null,
+        string? scheduleEndTime = null,
+        int? scheduleDaysMask = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
@@ -544,6 +562,15 @@ public sealed class LockCoordinator
                 false,
                 null,
                 $"'{exeName}' is a critical Windows system process and cannot be locked.");
+        }
+
+        if (scheduleEnabled == true)
+        {
+            if (!AppScheduleEvaluator.TryParseTime(scheduleStartTime, out _) ||
+                !AppScheduleEvaluator.TryParseTime(scheduleEndTime, out _))
+            {
+                return new AppLockMutationResult(false, null, "Schedule start and end times must use HH:mm (24-hour) format.");
+            }
         }
 
         string id = string.IsNullOrWhiteSpace(app.Id)
@@ -575,18 +602,32 @@ public sealed class LockCoordinator
                 return new AppLockMutationResult(true);
             }
 
-            LockedAppRule updated = idx >= 0
-                ? _cachedAppRules![idx] with
+            LockedAppRule? prev = idx >= 0 ? _cachedAppRules![idx] : null;
+            bool effSchedEnabled = scheduleEnabled ?? prev?.ScheduleEnabled ?? false;
+            string effStart = !string.IsNullOrWhiteSpace(scheduleStartTime)
+                ? scheduleStartTime.Trim()
+                : (prev?.ScheduleStartTime ?? "09:00");
+            string effEnd = !string.IsNullOrWhiteSpace(scheduleEndTime)
+                ? scheduleEndTime.Trim()
+                : (prev?.ScheduleEndTime ?? "17:00");
+            int effDays = scheduleDaysMask ?? prev?.ScheduleDaysMask ?? AppScheduleEvaluator.AllDaysMask;
+
+            LockedAppRule updated = prev is not null
+                ? prev with
                 {
-                    DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) ? _cachedAppRules[idx].DisplayName : app.DisplayName,
-                    ExecutablePath = string.IsNullOrEmpty(exePath) ? _cachedAppRules[idx].ExecutablePath : exePath,
-                    ExecutableName = string.IsNullOrEmpty(exeName) ? _cachedAppRules[idx].ExecutableName : exeName,
-                    Publisher = string.IsNullOrWhiteSpace(app.Publisher) ? _cachedAppRules[idx].Publisher : app.Publisher,
-                    Category = app.Category == AppCategory.Other ? _cachedAppRules[idx].Category : app.Category,
+                    DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) ? prev.DisplayName : app.DisplayName,
+                    ExecutablePath = string.IsNullOrEmpty(exePath) ? prev.ExecutablePath : exePath,
+                    ExecutableName = string.IsNullOrEmpty(exeName) ? prev.ExecutableName : exeName,
+                    Publisher = string.IsNullOrWhiteSpace(app.Publisher) ? prev.Publisher : app.Publisher,
+                    Category = app.Category == AppCategory.Other ? prev.Category : app.Category,
                     IsLocked = true,
                     GuardAction = guardAction,
                     RelockOnExit = relockOnExit,
-                    UnlockGraceMinutes = effectiveGrace
+                    UnlockGraceMinutes = effectiveGrace,
+                    ScheduleEnabled = effSchedEnabled,
+                    ScheduleStartTime = effStart,
+                    ScheduleEndTime = effEnd,
+                    ScheduleDaysMask = effDays
                 }
                 : new LockedAppRule
                 {
@@ -600,6 +641,10 @@ public sealed class LockCoordinator
                     GuardAction = guardAction,
                     RelockOnExit = relockOnExit,
                     UnlockGraceMinutes = effectiveGrace,
+                    ScheduleEnabled = effSchedEnabled,
+                    ScheduleStartTime = effStart,
+                    ScheduleEndTime = effEnd,
+                    ScheduleDaysMask = effDays,
                     AddedUtc = now,
                     BlockedCount = 0
                 };
@@ -618,7 +663,7 @@ public sealed class LockCoordinator
             _auditLogger.Log(
                 AuditEventType.AppLockRuleAdded,
                 guardAction.ToString(),
-                $"Locked application: {updated.DisplayName} ({updated.ExecutableName}).");
+                $"Locked application: {updated.DisplayName} ({updated.ExecutableName}, Grace={updated.UnlockGraceMinutes}m, Schedule={(updated.ScheduleEnabled ? AppScheduleEvaluator.FormatScheduleSummary(updated) : "Always")}).");
 
             return new AppLockMutationResult(true, updated);
         }
@@ -635,6 +680,9 @@ public sealed class LockCoordinator
             return null;
         }
 
+        DateTimeOffset localNow = _clock.UtcNow.ToLocalTime();
+        AppSettings settings = _settingsStore.Load();
+
         lock (_appRulesSync)
         {
             EnsureAppRulesLoadedUnsafe();
@@ -647,19 +695,67 @@ public sealed class LockCoordinator
                     string.Equals(r.ExecutablePath, normPath, StringComparison.OrdinalIgnoreCase));
                 if (exact is not null)
                 {
-                    return exact;
+                    return AppScheduleEvaluator.IsRuleActiveAt(exact, localNow) ? exact : null;
                 }
             }
 
             if (!string.IsNullOrEmpty(normExe))
             {
-                return _cachedAppRules!.FirstOrDefault(r =>
+                LockedAppRule? byExe = _cachedAppRules!.FirstOrDefault(r =>
                     r.IsLocked &&
                     string.Equals(r.ExecutableName, normExe, StringComparison.OrdinalIgnoreCase) &&
                     (string.IsNullOrEmpty(r.ExecutablePath) || string.IsNullOrEmpty(normPath)));
+                if (byExe is not null)
+                {
+                    return AppScheduleEvaluator.IsRuleActiveAt(byExe, localNow) ? byExe : null;
+                }
+            }
+
+            if (settings.ProtectSystemAdminTools &&
+                (_cachedAppRules!.Any(r => r.IsLocked) || HasValidCustomCredential()))
+            {
+                if (string.Equals(normExe, "taskmgr.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BuildAdminToolRule(AdminTaskMgrRuleId, "Task Manager (Anti-Tamper)", "taskmgr.exe", normPath);
+                }
+
+                if (string.Equals(normExe, "regedit.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", normPath);
+                }
             }
 
             return null;
+        }
+    }
+
+    public IReadOnlyList<LockedAppRule> GetEffectiveEnforcedRules()
+    {
+        DateTimeOffset localNow = _clock.UtcNow.ToLocalTime();
+        AppSettings settings = _settingsStore.Load();
+
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            var list = _cachedAppRules!
+                .Where(r => AppScheduleEvaluator.IsRuleActiveAt(r, localNow))
+                .ToList();
+
+            if (settings.ProtectSystemAdminTools &&
+                (list.Count > 0 || HasValidCustomCredential()))
+            {
+                if (!list.Any(r => string.Equals(r.ExecutableName, "taskmgr.exe", StringComparison.OrdinalIgnoreCase)))
+                {
+                    list.Add(BuildAdminToolRule(AdminTaskMgrRuleId, "Task Manager (Anti-Tamper)", "taskmgr.exe", string.Empty));
+                }
+
+                if (!list.Any(r => string.Equals(r.ExecutableName, "regedit.exe", StringComparison.OrdinalIgnoreCase)))
+                {
+                    list.Add(BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", string.Empty));
+                }
+            }
+
+            return list;
         }
     }
 
@@ -680,7 +776,18 @@ public sealed class LockCoordinator
 
         if (rule is null)
         {
-            return;
+            if (string.Equals(ruleId, AdminTaskMgrRuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                rule = BuildAdminToolRule(AdminTaskMgrRuleId, "Task Manager (Anti-Tamper)", "taskmgr.exe", string.Empty);
+            }
+            else if (string.Equals(ruleId, AdminRegeditRuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                rule = BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", string.Empty);
+            }
+            else
+            {
+                return;
+            }
         }
 
         int grace = rule.UnlockGraceMinutes > 0
@@ -696,6 +803,13 @@ public sealed class LockCoordinator
 
     public void RecordAppLaunchBlocked(string ruleId, string detail)
     {
+        if (string.Equals(ruleId, AdminTaskMgrRuleId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ruleId, AdminRegeditRuleId, StringComparison.OrdinalIgnoreCase))
+        {
+            _auditLogger.Log(AuditEventType.AppLaunchBlocked, "AntiTamper", $"{ruleId}: {detail}");
+            return;
+        }
+
         lock (_appRulesSync)
         {
             EnsureAppRulesLoadedUnsafe();
@@ -746,13 +860,248 @@ public sealed class LockCoordinator
         int count = _appSessions.RevokeAll();
         if (count > 0)
         {
+            AuditEventType evt = reason.Contains("Boss-Key", StringComparison.OrdinalIgnoreCase)
+                ? AuditEventType.BossKeyTriggered
+                : (reason.Contains("Idle", StringComparison.OrdinalIgnoreCase)
+                    ? AuditEventType.IdleRelockTriggered
+                    : AuditEventType.AllAppsRelocked);
             _auditLogger.Log(
-                AuditEventType.AllAppsRelocked,
+                evt,
                 "AppGuard",
                 $"{reason}: re-locked {count} temporarily unlocked app(s).");
         }
 
         return count;
+    }
+
+    public bool HasRecoveryKey() => _recoveryKeyStore?.HasRecoveryKey() == true;
+
+    public RecoveryKeyGenerationResult GenerateRecoveryKey(
+        ReadOnlySpan<char> currentSecret = default,
+        bool currentUserVerifiedByWindowsHello = false)
+    {
+        if (_recoveryKeyStore is null)
+        {
+            return new RecoveryKeyGenerationResult(false, ErrorMessage: "Recovery key store is not configured.");
+        }
+
+        if (_credentialStore.HasCredential())
+        {
+            var status = GetCredentialStatus();
+            if (!currentUserVerifiedByWindowsHello)
+            {
+                if (status.Tampered)
+                {
+                    return new RecoveryKeyGenerationResult(false, ErrorMessage: "Stored credential is tampered. Verify with Windows Hello first.");
+                }
+
+                if (currentSecret.IsEmpty)
+                {
+                    return new RecoveryKeyGenerationResult(false, ErrorMessage: "Verify your current PIN/password or Windows Hello before generating a recovery key.");
+                }
+
+                var verify = VerifyCustomSecret(currentSecret);
+                if (!verify.Succeeded)
+                {
+                    return new RecoveryKeyGenerationResult(false, ErrorMessage: verify.Message);
+                }
+            }
+        }
+
+        string formatted = CreateFormattedRecoveryKey();
+        string normalized = NormalizeRecoveryKey(formatted);
+        CredentialRecord hashed = _passwordHasher.Hash(normalized.AsSpan(), CredentialKind.Password, _clock.UtcNow);
+        _recoveryKeyStore.Save(hashed);
+        _auditLogger.Log(AuditEventType.RecoveryKeyGenerated, "RecoveryKey", "Generated new 24-character portable recovery key.");
+
+        return new RecoveryKeyGenerationResult(true, formatted);
+    }
+
+    public UnlockResult VerifyRecoveryKey(ReadOnlySpan<char> candidate)
+    {
+        if (_recoveryKeyStore is null || !_recoveryKeyStore.HasRecoveryKey())
+        {
+            return new UnlockResult(false, false, TimeSpan.Zero, 0, false, "No recovery key has been generated.");
+        }
+
+        AppSettings settings = _settingsStore.Load();
+        LockoutStatus preStatus = _lockoutManager.GetStatus(settings);
+        if (preStatus.IsLockedOut)
+        {
+            int sec = Math.Max(1, (int)Math.Ceiling(preStatus.Remaining.TotalSeconds));
+            return new UnlockResult(false, true, preStatus.Remaining, preStatus.ConsecutiveFailures, preStatus.ShouldEscalateToNativeLock,
+                $"Too many failed attempts. Try again in {sec}s.");
+        }
+
+        CredentialRecord? record;
+        try
+        {
+            record = _recoveryKeyStore.Load();
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+        {
+            _auditLogger.Log(AuditEventType.TamperDetected, "RecoveryKeyStore", "Recovery key store failed DPAPI verification.");
+            return new UnlockResult(false, false, TimeSpan.Zero, preStatus.ConsecutiveFailures, false,
+                "Stored recovery key failed integrity verification.");
+        }
+
+        if (record is null)
+        {
+            return new UnlockResult(false, false, TimeSpan.Zero, preStatus.ConsecutiveFailures, false, "No recovery key is configured.");
+        }
+
+        string normalized = NormalizeRecoveryKey(candidate);
+        if (normalized.Length < 12)
+        {
+            return new UnlockResult(false, false, TimeSpan.Zero, preStatus.ConsecutiveFailures, false, "Enter your 24-character recovery key.");
+        }
+
+        if (_passwordHasher.Verify(normalized.AsSpan(), record))
+        {
+            _lockoutManager.RecordSuccess();
+            _auditLogger.Log(AuditEventType.RecoveryKeyUsed, "RecoveryKey", "Verified identity using portable recovery key.");
+            return new UnlockResult(true, false, TimeSpan.Zero, 0, false, "Recovery key verified.");
+        }
+
+        LockoutStatus postStatus = _lockoutManager.RecordFailure(settings);
+        _auditLogger.Log(AuditEventType.UnlockFailed, "RecoveryKey", $"Invalid recovery key attempt #{postStatus.ConsecutiveFailures}.");
+        return new UnlockResult(false, postStatus.IsLockedOut, postStatus.Remaining, postStatus.ConsecutiveFailures, false,
+            "Invalid recovery key.");
+    }
+
+    public CredentialMutationResult ResetCredentialWithRecoveryKey(
+        ReadOnlySpan<char> recoveryKey,
+        ReadOnlySpan<char> newSecret,
+        CredentialKind newKind)
+    {
+        UnlockResult keyCheck = VerifyRecoveryKey(recoveryKey);
+        if (!keyCheck.Succeeded)
+        {
+            return new CredentialMutationResult(false, keyCheck.Message);
+        }
+
+        var validation = _policyValidator.Validate(newSecret, newKind);
+        if (!validation.IsValid)
+        {
+            return new CredentialMutationResult(false, validation.ErrorMessage);
+        }
+
+        DateTimeOffset now = _clock.UtcNow;
+        CredentialRecord hashed = _passwordHasher.Hash(newSecret, newKind, now);
+        _credentialStore.Save(hashed with { CreatedUtc = now, UpdatedUtc = now });
+        _lockoutManager.RecordSuccess();
+        _auditLogger.Log(AuditEventType.CredentialChanged, newKind.ToString(), "Reset custom credential using portable recovery key.");
+        return new CredentialMutationResult(true);
+    }
+
+    public bool ShouldTriggerIntruderAlert(int consecutiveFailures)
+    {
+        AppSettings settings = _settingsStore.Load();
+        return settings.CaptureIntruderAlerts && consecutiveFailures >= settings.IntruderAlertThreshold;
+    }
+
+    public IntruderAlertRecord? RecordIntruderAlert(string target, string method, int failureCount, byte[]? jpegPhotoBytes = null)
+    {
+        if (_intruderAlertStore is null)
+        {
+            return null;
+        }
+
+        IntruderAlertRecord record = _intruderAlertStore.RecordAlert(
+            _clock.UtcNow,
+            target,
+            method,
+            failureCount,
+            jpegPhotoBytes);
+
+        _auditLogger.Log(
+            AuditEventType.IntruderAlertRecorded,
+            method,
+            $"Intruder alert logged on {target} after {failureCount} failed attempt(s) (PhotoCaptured={record.HasPhoto}).");
+        return record;
+    }
+
+    public IReadOnlyList<IntruderAlertRecord> GetIntruderAlerts()
+    {
+        if (_intruderAlertStore is null)
+        {
+            return Array.Empty<IntruderAlertRecord>();
+        }
+
+        try
+        {
+            return _intruderAlertStore.LoadAll();
+        }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+        {
+            _auditLogger.Log(AuditEventType.TamperDetected, "IntruderAlertStore", "Intruder alert store failed DPAPI verification.");
+            return Array.Empty<IntruderAlertRecord>();
+        }
+    }
+
+    public byte[]? GetIntruderPhotoBytes(string alertId)
+    {
+        if (_intruderAlertStore is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _intruderAlertStore.LoadPhotoBytes(alertId);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void ClearIntruderAlerts() => _intruderAlertStore?.ClearAll();
+
+    private static LockedAppRule BuildAdminToolRule(string id, string displayName, string exeName, string exePath) => new()
+    {
+        Id = id,
+        DisplayName = displayName,
+        ExecutablePath = exePath,
+        ExecutableName = exeName,
+        Publisher = "Microsoft Windows",
+        Category = AppCategory.Other,
+        IsLocked = true,
+        GuardAction = AppGuardAction.MinimizeAndPrompt,
+        RelockOnExit = true,
+        UnlockGraceMinutes = 5
+    };
+
+    private static string CreateFormattedRecoveryKey()
+    {
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var chars = new char[29]; // 24 chars + 5 hyphens
+        int outIdx = 0;
+        for (int i = 0; i < 24; i++)
+        {
+            if (i > 0 && i % 4 == 0)
+            {
+                chars[outIdx++] = '-';
+            }
+
+            chars[outIdx++] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+        }
+
+        return new string(chars);
+    }
+
+    private static string NormalizeRecoveryKey(ReadOnlySpan<char> raw)
+    {
+        var sb = new System.Text.StringBuilder(raw.Length);
+        foreach (char ch in raw)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(char.ToUpperInvariant(ch));
+            }
+        }
+
+        return sb.ToString();
     }
 
     private void EnsureAppRulesLoadedUnsafe()

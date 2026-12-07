@@ -30,8 +30,10 @@ public sealed class AppGuardService : IDisposable
     private bool _isPromptOpen;
     private bool _started;
     private bool _disposed;
+    private bool _idleTriggeredForStretch;
 
     public event EventHandler? GuardActivityChanged;
+    public event EventHandler? IdleScreenLockRequested;
 
     public AppGuardService(
         LockCoordinator coordinator,
@@ -78,6 +80,33 @@ public sealed class AppGuardService : IDisposable
         }
     }
 
+    public int TriggerBossKeyPanic()
+    {
+        int relocked = _coordinator.RelockAllApps("Boss-Key panic");
+        MinimizeAllLockedWindows();
+        GuardActivityChanged?.Invoke(this, EventArgs.Empty);
+        return relocked;
+    }
+
+    public void MinimizeAllLockedWindows()
+    {
+        IReadOnlyList<LockedAppRule> lockedRules = _coordinator.GetEffectiveEnforcedRules();
+        if (lockedRules.Count == 0)
+        {
+            return;
+        }
+
+        Dictionary<string, List<int>> runningMap = BuildAllRunningProcessMap();
+        foreach (LockedAppRule rule in lockedRules)
+        {
+            IReadOnlyCollection<int> pids = ResolveRunningPidsForRule(rule, runningMap);
+            foreach (int pid in pids)
+            {
+                MinimizeProcessWindows(pid);
+            }
+        }
+    }
+
     private void OnForegroundChanged(
         IntPtr hWinEventHook,
         uint eventType,
@@ -103,13 +132,44 @@ public sealed class AppGuardService : IDisposable
         }
 
         AppSettings settings = _coordinator.GetSettings();
+
+        // Check system idle auto-relock / screen lock.
+        if (settings.IdleRelockMinutes > 0)
+        {
+            TimeSpan idle = NativeMethods.GetSystemIdleTime();
+            TimeSpan threshold = TimeSpan.FromMinutes(settings.IdleRelockMinutes);
+            if (idle >= threshold)
+            {
+                if (!_idleTriggeredForStretch)
+                {
+                    _idleTriggeredForStretch = true;
+                    _coordinator.RelockAllApps($"Idle timeout ({settings.IdleRelockMinutes}m)");
+                    MinimizeAllLockedWindows();
+                    GuardActivityChanged?.Invoke(this, EventArgs.Empty);
+
+                    if (settings.IdleLockScreen)
+                    {
+                        IdleScreenLockRequested?.Invoke(this, EventArgs.Empty);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                _idleTriggeredForStretch = false;
+            }
+        }
+        else
+        {
+            _idleTriggeredForStretch = false;
+        }
+
         if (!settings.AppGuardEnabled)
         {
             return;
         }
 
-        var snapshot = _coordinator.GetAppLockRules();
-        IReadOnlyList<LockedAppRule> lockedRules = snapshot.Rules.Where(r => r.IsLocked).ToArray();
+        IReadOnlyList<LockedAppRule> lockedRules = _coordinator.GetEffectiveEnforcedRules();
         if (lockedRules.Count == 0)
         {
             return;

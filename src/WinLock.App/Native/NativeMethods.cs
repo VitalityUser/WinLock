@@ -50,6 +50,13 @@ internal static class NativeMethods
         public UIntPtr dwExtraInfo;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool LockWorkStation();
@@ -144,6 +151,30 @@ internal static class NativeMethods
         uint dwFlags,
         [Out] char[] lpExeName,
         ref uint lpdwSize);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    [DllImport("kernel32.dll")]
+    internal static extern ulong GetTickCount64();
+
+    internal static TimeSpan GetSystemIdleTime()
+    {
+        var lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref lii))
+        {
+            return TimeSpan.Zero;
+        }
+
+        ulong tickNow = GetTickCount64();
+        ulong tickNow32 = tickNow & 0xFFFFFFFFUL;
+        ulong elapsedMs = tickNow32 >= lii.dwTime
+            ? tickNow32 - lii.dwTime
+            : (0x100000000UL - lii.dwTime) + tickNow32;
+
+        return TimeSpan.FromMilliseconds(elapsedMs);
+    }
 
     internal static string? TryGetProcessExecutablePath(int processId)
     {

@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using WinLock.App.Native;
 using WinLock.App.Services;
 using WinLock.Core.Models;
@@ -26,7 +27,8 @@ public partial class MainWindow : Window
         Apps = 1,
         Security = 2,
         Audit = 3,
-        Hotkeys = 4
+        Hotkeys = 4,
+        Vault = 5
     }
 
     private sealed record KeyOption(uint VirtualKey, string Label)
@@ -52,11 +54,25 @@ public partial class MainWindow : Window
         string CategoryLabel,
         string Subtitle,
         string GuardActionLabel,
-        string Monogram)
+        string Monogram,
+        bool HasSchedule,
+        string ScheduleLabel)
     {
         public string DisplayName => Info.DisplayName;
         public bool HasNoIcon => Icon is null;
     }
+
+    private sealed record VaultRowViewModel(
+        VaultItemRecord Record,
+        string KindGlyph,
+        string OriginalName,
+        string Subtitle);
+
+    private sealed record IntruderAlertViewModel(
+        IntruderAlertRecord Record,
+        string Title,
+        string Subtitle,
+        bool HasPhoto);
 
     private sealed record DayActivityBar(
         string DayLabel,
@@ -85,6 +101,7 @@ public partial class MainWindow : Window
     private readonly TrayIconService _trayService;
     private readonly InstalledAppDiscoveryService _discoveryService;
     private readonly AppGuardService _appGuardService;
+    private readonly FileVaultService _fileVaultService;
 
     private IReadOnlyList<DiscoveredAppSnapshot> _discoveredApps = Array.Empty<DiscoveredAppSnapshot>();
     private bool _allowClose;
@@ -99,7 +116,8 @@ public partial class MainWindow : Window
         StartupRegistryService startupService,
         TrayIconService trayService,
         InstalledAppDiscoveryService discoveryService,
-        AppGuardService appGuardService)
+        AppGuardService appGuardService,
+        FileVaultService fileVaultService)
     {
         InitializeComponent();
 
@@ -110,15 +128,18 @@ public partial class MainWindow : Window
         _trayService = trayService ?? throw new ArgumentNullException(nameof(trayService));
         _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
         _appGuardService = appGuardService ?? throw new ArgumentNullException(nameof(appGuardService));
+        _fileVaultService = fileVaultService ?? throw new ArgumentNullException(nameof(fileVaultService));
 
         LockKeyCombo.ItemsSource = SupportedKeys;
         NativeKeyCombo.ItemsSource = SupportedKeys;
+        BossKeyCombo.ItemsSource = SupportedKeys;
 
         _appGuardService.GuardActivityChanged += (_, _) =>
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 RefreshDashboardMetricsAndLists();
+                RefreshVaultAndIntruders();
                 RefreshAuditLog(verifyChain: true);
             }));
         };
@@ -207,27 +228,44 @@ public partial class MainWindow : Window
         AppGuardEnabledCheck.IsChecked = settings.AppGuardEnabled;
         RequireAuthAppChangesCheck.IsChecked = settings.RequireAuthForAppChanges;
         RelockOnScreenLockCheck.IsChecked = settings.RelockAppsOnScreenLock;
+        ProtectAdminToolsCheck.IsChecked = settings.ProtectSystemAdminTools;
+        IdleLockScreenCheck.IsChecked = settings.IdleLockScreen;
+        CaptureIntruderAlertsCheck.IsChecked = settings.CaptureIntruderAlerts;
+        CaptureIntruderPhotoCheck.IsChecked = settings.CaptureIntruderPhoto;
         RequireAuthExitCheck.IsChecked = settings.RequireAuthToExit;
         RequireAuthSettingsCheck.IsChecked = settings.RequireAuthForSettings;
         CoverAllMonitorsCheck.IsChecked = settings.CoverAllMonitors;
         bool autoStartEnabled = _startupService.IsEnabled();
         StartWithWindowsCheck.IsChecked = autoStartEnabled;
         AutoStartBootToggleBtn.Tag = autoStartEnabled ? "True" : "False";
+        UseTaskSchedulerCheck.IsChecked = settings.UseTaskSchedulerStartup;
         StartMinimizedCheck.IsChecked = settings.StartMinimizedToTray;
 
         SelectComboByTag(LockModeCombo, settings.LockMode.ToString());
         AppUnlockMinutesBox.Text = settings.DefaultAppUnlockMinutes.ToString();
+        IdleRelockBox.Text = settings.IdleRelockMinutes.ToString();
+        IntruderThresholdBox.Text = settings.IntruderAlertThreshold.ToString();
         MaxAttemptsBox.Text = settings.MaxFailedAttemptsBeforeLockout.ToString();
         AutoEscalateBox.Text = settings.AutoEscalateToWindowsLockAttempts.ToString();
         BaseLockoutBox.Text = settings.BaseLockoutSeconds.ToString();
         MaxLockoutBox.Text = settings.MaxLockoutSeconds.ToString();
 
+        RecoveryKeyStatusText.Text = _coordinator.HasRecoveryKey()
+            ? "Status: Active (Argon2id + DPAPI protected)"
+            : "Status: Not generated yet (recommended backup)";
+        RecoveryKeyStatusText.Foreground = new SolidColorBrush(
+            _coordinator.HasRecoveryKey()
+                ? System.Windows.Media.Color.FromRgb(134, 239, 172)
+                : System.Windows.Media.Color.FromRgb(253, 224, 71));
+
         // Hotkeys
         ApplyHotkeyToControls(settings.LockHotkey, LockCtrlCheck, LockAltCheck, LockShiftCheck, LockWinCheck, LockKeyCombo);
         ApplyHotkeyToControls(settings.NativeLockHotkey, NativeCtrlCheck, NativeAltCheck, NativeShiftCheck, NativeWinCheck, NativeKeyCombo);
+        ApplyHotkeyToControls(settings.BossKeyHotkey, BossCtrlCheck, BossAltCheck, BossShiftCheck, BossWinCheck, BossKeyCombo);
         RefreshHotkeyStatusLabels();
 
         RefreshDashboardMetricsAndLists();
+        RefreshVaultAndIntruders();
         RefreshAuditLog(verifyChain: true);
     }
 
@@ -304,6 +342,9 @@ public partial class MainWindow : Window
                 ? "A"
                 : snap.Info.DisplayName.Trim()[0].ToString().ToUpperInvariant();
 
+            bool hasSchedule = isLocked && rule is not null && rule.ScheduleEnabled;
+            string schedLabel = hasSchedule ? AppScheduleEvaluator.FormatScheduleSummary(rule!) : string.Empty;
+
             viewModels.Add(new AppRowViewModel(
                 snap.Info,
                 snap.Icon,
@@ -314,7 +355,9 @@ public partial class MainWindow : Window
                 snap.Info.Category.ToString(),
                 subtitle,
                 action == AppGuardAction.TerminateAndPrompt ? "Strict Block" : "Minimize Shield",
-                monogram));
+                monogram,
+                hasSchedule,
+                schedLabel));
         }
 
         // Order locked & running apps to top when viewing All
@@ -594,9 +637,75 @@ public partial class MainWindow : Window
             ? AppGuardAction.TerminateAndPrompt
             : AppGuardAction.MinimizeAndPrompt;
 
-        _coordinator.SetAppLockRule(row.Info, isLocked: true, guardAction: next);
+        LockedAppRule? existing = _coordinator.GetAppLockRules().Rules
+            .FirstOrDefault(r => string.Equals(r.Id, row.Info.Id, StringComparison.OrdinalIgnoreCase));
+
+        _coordinator.SetAppLockRule(
+            row.Info,
+            isLocked: true,
+            guardAction: next,
+            relockOnExit: existing?.RelockOnExit ?? true,
+            unlockGraceMinutes: existing?.UnlockGraceMinutes,
+            scheduleEnabled: existing?.ScheduleEnabled,
+            scheduleStartTime: existing?.ScheduleStartTime,
+            scheduleEndTime: existing?.ScheduleEndTime,
+            scheduleDaysMask: existing?.ScheduleDaysMask);
         SetFooter($"{row.DisplayName} guard mode set to {next}.");
         RefreshDashboardMetricsAndLists();
+    }
+
+    private async void EditAppRuleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not AppRowViewModel row)
+        {
+            return;
+        }
+
+        if (!await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        if (row.IsLocked && !await VerifyMasterAuthIfRequiredAsync(
+            $"Edit {row.DisplayName} Rules",
+            "Verify your identity before changing unlock grace period or scheduled lock hours."))
+        {
+            return;
+        }
+
+        LockedAppRule? existing = _coordinator.GetAppLockRules().Rules
+            .FirstOrDefault(r => string.Equals(r.Id, row.Info.Id, StringComparison.OrdinalIgnoreCase));
+
+        var editor = new AppRuleEditorWindow(row.Info, existing, row.Icon)
+        {
+            Owner = this
+        };
+        if (editor.ShowDialog() != true)
+        {
+            return;
+        }
+
+        AppLockMutationResult result = _coordinator.SetAppLockRule(
+            row.Info,
+            isLocked: true,
+            guardAction: editor.SelectedGuardAction,
+            relockOnExit: editor.RelockOnExit,
+            unlockGraceMinutes: editor.UnlockGraceMinutes,
+            scheduleEnabled: editor.ScheduleEnabled,
+            scheduleStartTime: editor.ScheduleStartTime,
+            scheduleEndTime: editor.ScheduleEndTime,
+            scheduleDaysMask: editor.ScheduleDaysMask);
+
+        if (!result.Succeeded)
+        {
+            SetFooter(result.ErrorMessage ?? "Could not save app rule.", isError: true);
+            return;
+        }
+
+        SetFooter($"Updated privacy rule for {row.DisplayName}.");
+        RefreshDashboardMetricsAndLists();
+        RefreshAuditLog(verifyChain: true);
+        _appGuardService.EnforceNow();
     }
 
     private void RelockSingleAppButton_Click(object sender, RoutedEventArgs e)
@@ -722,9 +831,10 @@ public partial class MainWindow : Window
         }
 
         bool nextEnabled = !currentlyEnabled;
-        if (!_startupService.SetEnabled(nextEnabled))
+        bool useTaskScheduler = _coordinator.GetSettings().UseTaskSchedulerStartup;
+        if (!_startupService.SetEnabled(nextEnabled, useTaskScheduler))
         {
-            SetFooter("Failed to update Windows startup registry entry.", isError: true);
+            SetFooter("Failed to update Windows startup entry.", isError: true);
             return;
         }
 
@@ -767,6 +877,7 @@ public partial class MainWindow : Window
     private void NavAppsBtn_Click(object sender, RoutedEventArgs e) => NavigateTo(DashboardPage.Apps);
     private void NavSecurityBtn_Click(object sender, RoutedEventArgs e) => NavigateTo(DashboardPage.Security);
     private void NavAuditBtn_Click(object sender, RoutedEventArgs e) => NavigateTo(DashboardPage.Audit);
+    private void NavVaultBtn_Click(object sender, RoutedEventArgs e) => NavigateTo(DashboardPage.Vault);
     private void NavHotkeysBtn_Click(object sender, RoutedEventArgs e) => NavigateTo(DashboardPage.Hotkeys);
 
     private void NavigateTo(DashboardPage page)
@@ -775,17 +886,23 @@ public partial class MainWindow : Window
         AppsView.Visibility = page == DashboardPage.Apps ? Visibility.Visible : Visibility.Collapsed;
         SecurityView.Visibility = page == DashboardPage.Security ? Visibility.Visible : Visibility.Collapsed;
         AuditView.Visibility = page == DashboardPage.Audit ? Visibility.Visible : Visibility.Collapsed;
+        VaultView.Visibility = page == DashboardPage.Vault ? Visibility.Visible : Visibility.Collapsed;
         HotkeysView.Visibility = page == DashboardPage.Hotkeys ? Visibility.Visible : Visibility.Collapsed;
 
         NavDashboardBtn.Tag = page == DashboardPage.Dashboard ? "Active" : "Inactive";
         NavAppsBtn.Tag = page == DashboardPage.Apps ? "Active" : "Inactive";
         NavSecurityBtn.Tag = page == DashboardPage.Security ? "Active" : "Inactive";
         NavAuditBtn.Tag = page == DashboardPage.Audit ? "Active" : "Inactive";
+        NavVaultBtn.Tag = page == DashboardPage.Vault ? "Active" : "Inactive";
         NavHotkeysBtn.Tag = page == DashboardPage.Hotkeys ? "Active" : "Inactive";
 
         if (page == DashboardPage.Audit)
         {
             RefreshAuditLog(verifyChain: true);
+        }
+        else if (page == DashboardPage.Vault)
+        {
+            RefreshVaultAndIntruders();
         }
     }
 
@@ -821,6 +938,7 @@ public partial class MainWindow : Window
         {
             LockHotkeyStatusText.Text = $"Configured: {settings.LockHotkey.ToDisplayString()}";
             NativeHotkeyStatusText.Text = $"Configured: {settings.NativeLockHotkey.ToDisplayString()}";
+            BossHotkeyStatusText.Text = $"Configured: {settings.BossKeyHotkey.ToDisplayString()}";
             return;
         }
 
@@ -837,6 +955,14 @@ public partial class MainWindow : Window
             : $"Conflict: {settings.NativeLockHotkey.ToDisplayString()} could not be registered.";
         NativeHotkeyStatusText.Foreground = new SolidColorBrush(
             _lastHotkeyStatus.NativeLockRegistered
+                ? System.Windows.Media.Color.FromRgb(134, 239, 172)
+                : System.Windows.Media.Color.FromRgb(252, 165, 165));
+
+        BossHotkeyStatusText.Text = _lastHotkeyStatus.BossKeyRegistered
+            ? $"Active: {settings.BossKeyHotkey.ToDisplayString()}"
+            : $"Conflict: {settings.BossKeyHotkey.ToDisplayString()} could not be registered.";
+        BossHotkeyStatusText.Foreground = new SolidColorBrush(
+            _lastHotkeyStatus.BossKeyRegistered
                 ? System.Windows.Media.Color.FromRgb(134, 239, 172)
                 : System.Windows.Media.Color.FromRgb(252, 165, 165));
     }
@@ -1001,12 +1127,14 @@ public partial class MainWindow : Window
     private async void SaveSettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(AppUnlockMinutesBox.Text, out int unlockMinutes) ||
+            !int.TryParse(IdleRelockBox.Text, out int idleMinutes) ||
+            !int.TryParse(IntruderThresholdBox.Text, out int intruderThreshold) ||
             !int.TryParse(MaxAttemptsBox.Text, out int maxAttempts) ||
             !int.TryParse(AutoEscalateBox.Text, out int autoEscalate) ||
             !int.TryParse(BaseLockoutBox.Text, out int baseLockout) ||
             !int.TryParse(MaxLockoutBox.Text, out int maxLockout))
         {
-            SetFooter("Numeric thresholds and grace minutes must be valid integers.", isError: true);
+            SetFooter("Numeric thresholds, idle minutes, and grace minutes must be valid integers.", isError: true);
             return;
         }
 
@@ -1016,11 +1144,22 @@ public partial class MainWindow : Window
 
         AppSettings current = _coordinator.GetSettings();
         bool startWithWindows = StartWithWindowsCheck.IsChecked == true;
+        bool useTaskScheduler = UseTaskSchedulerCheck.IsChecked == true;
+        bool protectAdminTools = ProtectAdminToolsCheck.IsChecked == true;
+
         if (current.StartWithWindows && !startWithWindows && !await VerifyMasterAuthIfRequiredAsync(
             "Disable Auto-Start on Boot",
             "Verify your identity before disabling WinLock automatic startup on Windows boot."))
         {
             StartWithWindowsCheck.IsChecked = true;
+            return;
+        }
+
+        if (current.ProtectSystemAdminTools && !protectAdminTools && !await VerifyMasterAuthIfRequiredAsync(
+            "Disable Anti-Tamper Admin Tools Guard",
+            "Verify your identity before removing protection from Task Manager & Registry Editor."))
+        {
+            ProtectAdminToolsCheck.IsChecked = true;
             return;
         }
 
@@ -1030,6 +1169,12 @@ public partial class MainWindow : Window
             AppGuardEnabled = AppGuardEnabledCheck.IsChecked == true,
             RequireAuthForAppChanges = RequireAuthAppChangesCheck.IsChecked == true,
             RelockAppsOnScreenLock = RelockOnScreenLockCheck.IsChecked == true,
+            ProtectSystemAdminTools = protectAdminTools,
+            IdleRelockMinutes = idleMinutes,
+            IdleLockScreen = IdleLockScreenCheck.IsChecked == true,
+            CaptureIntruderAlerts = CaptureIntruderAlertsCheck.IsChecked == true,
+            CaptureIntruderPhoto = CaptureIntruderPhotoCheck.IsChecked == true,
+            IntruderAlertThreshold = intruderThreshold,
             DefaultAppUnlockMinutes = unlockMinutes,
             MaxFailedAttemptsBeforeLockout = maxAttempts,
             AutoEscalateToWindowsLockAttempts = autoEscalate,
@@ -1039,6 +1184,7 @@ public partial class MainWindow : Window
             RequireAuthForSettings = RequireAuthSettingsCheck.IsChecked == true,
             CoverAllMonitors = CoverAllMonitorsCheck.IsChecked == true,
             StartWithWindows = startWithWindows,
+            UseTaskSchedulerStartup = useTaskScheduler,
             StartMinimizedToTray = StartMinimizedCheck.IsChecked == true
         };
 
@@ -1051,10 +1197,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        bool regOk = _startupService.SetEnabled(startWithWindows);
+        if (current.ProtectSystemAdminTools != protectAdminTools)
+        {
+            _coordinator.LogLifecycleEvent(
+                AuditEventType.AdminToolsGuardToggled,
+                "AntiTamper",
+                $"ProtectSystemAdminTools set to {protectAdminTools}.");
+        }
+
+        bool regOk = _startupService.SetEnabled(startWithWindows, useTaskScheduler);
         SetFooter(regOk
             ? "Security & App Privacy Guard settings saved."
-            : "Settings saved (failed to update Windows Startup registry entry).");
+            : "Settings saved (failed to update Windows startup registration).");
         _ = RefreshAllAsync();
     }
 
@@ -1062,11 +1216,13 @@ public partial class MainWindow : Window
     {
         HotkeyBinding lockBinding = BuildHotkeyFromControls(LockCtrlCheck, LockAltCheck, LockShiftCheck, LockWinCheck, LockKeyCombo);
         HotkeyBinding nativeBinding = BuildHotkeyFromControls(NativeCtrlCheck, NativeAltCheck, NativeShiftCheck, NativeWinCheck, NativeKeyCombo);
+        HotkeyBinding bossBinding = BuildHotkeyFromControls(BossCtrlCheck, BossAltCheck, BossShiftCheck, BossWinCheck, BossKeyCombo);
 
         AppSettings updated = _coordinator.GetSettings() with
         {
             LockHotkey = lockBinding,
-            NativeLockHotkey = nativeBinding
+            NativeLockHotkey = nativeBinding,
+            BossKeyHotkey = bossBinding
         };
 
         SettingsValidationResult validation = _coordinator.UpdateSettings(updated);
@@ -1078,7 +1234,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        HotkeyRegistrationStatus regStatus = _hotkeyService.ApplyBindings(validation.Normalized.LockHotkey, validation.Normalized.NativeLockHotkey);
+        HotkeyRegistrationStatus regStatus = _hotkeyService.ApplyBindings(
+            validation.Normalized.LockHotkey,
+            validation.Normalized.NativeLockHotkey,
+            validation.Normalized.BossKeyHotkey);
         _lastHotkeyStatus = regStatus;
         _trayService.UpdateHotkeys(
             validation.Normalized.LockHotkey.ToDisplayString(),
@@ -1093,7 +1252,305 @@ public partial class MainWindow : Window
     {
         ApplyHotkeyToControls(HotkeyBinding.DefaultLock, LockCtrlCheck, LockAltCheck, LockShiftCheck, LockWinCheck, LockKeyCombo);
         ApplyHotkeyToControls(HotkeyBinding.DefaultNativeLock, NativeCtrlCheck, NativeAltCheck, NativeShiftCheck, NativeWinCheck, NativeKeyCombo);
+        ApplyHotkeyToControls(HotkeyBinding.DefaultBossKey, BossCtrlCheck, BossAltCheck, BossShiftCheck, BossWinCheck, BossKeyCombo);
         SaveHotkeysButton_Click(sender, e);
+    }
+
+    // Portable Recovery Key handlers
+    private async void GenerateRecoveryKeyButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool hasCred = _coordinator.HasValidCustomCredential();
+        bool verifiedHello = false;
+        string currentSecret = string.Empty;
+
+        if (hasCred)
+        {
+            var dialog = new VerifyAuthDialog(
+                _coordinator,
+                "Verify Identity to Generate Recovery Key",
+                "Verify your current PIN/password or Windows Hello before generating a new portable recovery key.")
+            {
+                Owner = this
+            };
+
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            verifiedHello = dialog.VerifiedByWindowsHello || dialog.VerifiedByRecoveryKey;
+            currentSecret = dialog.VerifiedSecret ?? string.Empty;
+        }
+
+        RecoveryKeyGenerationResult res = _coordinator.GenerateRecoveryKey(currentSecret.AsSpan(), verifiedHello);
+        if (!res.Succeeded || string.IsNullOrWhiteSpace(res.FormattedRecoveryKey))
+        {
+            SetFooter(res.ErrorMessage ?? "Could not generate recovery key.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Could not generate recovery key.", "WinLock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        GeneratedRecoveryKeyBox.Text = res.FormattedRecoveryKey;
+        GeneratedRecoveryKeyBorder.Visibility = Visibility.Visible;
+        SetFooter("Portable recovery key generated. Save it in a safe offline place.");
+        await RefreshAllAsync();
+    }
+
+    private void CopyRecoveryKeyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(GeneratedRecoveryKeyBox.Text))
+        {
+            System.Windows.Clipboard.SetText(GeneratedRecoveryKeyBox.Text);
+            SetFooter("Recovery key copied to clipboard.");
+        }
+    }
+
+    private void ToggleResetWithRecoveryButton_Click(object sender, RoutedEventArgs e)
+    {
+        ResetWithRecoveryPanel.Visibility = ResetWithRecoveryPanel.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private async void ApplyRecoveryResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        string key = RecoveryResetKeyInput.Text.Trim();
+        string nextSecret = RecoveryResetNewSecretBox.Password;
+        CredentialKind kind = string.Equals(GetSelectedTag(RecoveryResetKindCombo), "Password", StringComparison.Ordinal)
+            ? CredentialKind.Password
+            : CredentialKind.Pin;
+
+        CredentialMutationResult res = _coordinator.ResetCredentialWithRecoveryKey(key.AsSpan(), nextSecret.AsSpan(), kind);
+        RecoveryResetNewSecretBox.Clear();
+
+        if (!res.Succeeded)
+        {
+            SetFooter(res.ErrorMessage ?? "Could not reset credential with recovery key.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Could not reset credential.", "WinLock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        RecoveryResetKeyInput.Clear();
+        ResetWithRecoveryPanel.Visibility = Visibility.Collapsed;
+        SetFooter($"Credential reset to new {kind} using portable recovery key.");
+        await RefreshAllAsync();
+    }
+
+    // Encrypted File/Folder Vault & Intruder Alerts handlers
+    private void RefreshVaultAndIntruders()
+    {
+        var vaultItems = _fileVaultService.ListItems();
+        VaultItemsList.ItemsSource = vaultItems.Select(v => new VaultRowViewModel(
+            v,
+            v.IsFolder ? "DIR" : "FILE",
+            v.OriginalName,
+            $"{FormatBytes(v.OriginalSizeBytes)} · {v.LockedUtc.ToLocalTime():yyyy-MM-dd HH:mm} · {v.OriginalPath}")).ToArray();
+        VaultEmptyText.Visibility = vaultItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var alerts = _coordinator.GetIntruderAlerts();
+        IntruderAlertsList.ItemsSource = alerts.Select(a => new IntruderAlertViewModel(
+            a,
+            $"{a.Target} — {a.FailureCount} failed attempt(s)",
+            $"{a.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} · {a.Method}" + (a.HasPhoto ? " · Snapshot captured" : " · Metadata only"),
+            a.HasPhoto)).ToArray();
+
+        IntruderSummaryText.Text = $"{alerts.Count} alert(s) recorded";
+        IntruderEmptyText.Visibility = alerts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        IntruderBadgeText.Text = alerts.Count > 99 ? "99+" : alerts.Count.ToString();
+        IntruderBadgeBorder.Visibility = alerts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void VaultLockFileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select File to Encrypt into WinLock Vault",
+            Filter = "All Files (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        VaultOperationResult res = _fileVaultService.LockPath(dlg.FileName, removeOriginal: true);
+        if (!res.Succeeded)
+        {
+            SetFooter(res.ErrorMessage ?? "Failed to lock file.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Failed to lock file.", "WinLock Vault", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultItemLocked, "FileVault", $"Encrypted file into vault: {res.Item!.OriginalName}");
+        SetFooter($"Locked {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        RefreshVaultAndIntruders();
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultLockFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Select Folder to Encrypt into WinLock Privacy Vault",
+            UseDescriptionForTitle = true
+        };
+
+        if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            return;
+        }
+
+        VaultOperationResult res = _fileVaultService.LockPath(dlg.SelectedPath, removeOriginal: true);
+        if (!res.Succeeded)
+        {
+            SetFooter(res.ErrorMessage ?? "Failed to lock folder.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Failed to lock folder.", "WinLock Vault", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultItemLocked, "FileVault", $"Encrypted folder into vault: {res.Item!.OriginalName}");
+        SetFooter($"Locked folder {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        RefreshVaultAndIntruders();
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultRestoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not VaultRowViewModel row)
+        {
+            return;
+        }
+
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            $"Unlock Vault Item: {row.OriginalName}",
+            "Verify your identity to decrypt and restore this item from the WinLock Vault."))
+        {
+            return;
+        }
+
+        VaultOperationResult res = _fileVaultService.RestoreItem(row.Record.Id);
+        if (!res.Succeeded)
+        {
+            SetFooter(res.ErrorMessage ?? "Failed to restore vault item.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Failed to restore vault item.", "WinLock Vault", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultItemRestored, "FileVault", $"Restored vault item to {res.RestoredPath}");
+        SetFooter($"Restored {row.OriginalName} to {res.RestoredPath}.");
+        RefreshVaultAndIntruders();
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultDeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not VaultRowViewModel row)
+        {
+            return;
+        }
+
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            $"Delete Vault Item: {row.OriginalName}",
+            "Verify your identity before permanently deleting this encrypted vault item."))
+        {
+            return;
+        }
+
+        if (System.Windows.MessageBox.Show(
+            this,
+            $"Permanently delete encrypted vault copy of '{row.OriginalName}'? This cannot be undone.",
+            "Confirm Vault Deletion",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _fileVaultService.DeleteItem(row.Record.Id);
+        SetFooter($"Deleted vault item {row.OriginalName}.");
+        RefreshVaultAndIntruders();
+    }
+
+    private async void ClearIntruderAlertsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            "Clear Intruder Alerts",
+            "Verify your identity before clearing intruder logs and snapshots."))
+        {
+            return;
+        }
+
+        _coordinator.ClearIntruderAlerts();
+        IntruderPhotoPreviewBorder.Visibility = Visibility.Collapsed;
+        IntruderPhotoImage.Source = null;
+        SetFooter("Cleared all intruder alerts.");
+        RefreshVaultAndIntruders();
+    }
+
+    private async void ViewIntruderPhotoButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not IntruderAlertViewModel row)
+        {
+            return;
+        }
+
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            "View Intruder Snapshot",
+            "Verify your identity to decrypt the captured intruder photo."))
+        {
+            return;
+        }
+
+        byte[]? jpegBytes = _coordinator.GetIntruderPhotoBytes(row.Record.Id);
+        if (jpegBytes is null || jpegBytes.Length == 0)
+        {
+            SetFooter("Intruder snapshot could not be decrypted or is missing.", isError: true);
+            return;
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(jpegBytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.StreamSource = ms;
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            IntruderPhotoImage.Source = bmp;
+            IntruderPhotoCaptionText.Text = $"{row.Record.Target} · {row.Record.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}";
+            IntruderPhotoPreviewBorder.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            SetFooter("Captured snapshot image could not be decoded.", isError: true);
+        }
+    }
+
+    private void HideIntruderPhotoButton_Click(object sender, RoutedEventArgs e)
+    {
+        IntruderPhotoPreviewBorder.Visibility = Visibility.Collapsed;
+        IntruderPhotoImage.Source = null;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024 * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
     }
 
     private void VerifyAuditButton_Click(object sender, RoutedEventArgs e) => RefreshAuditLog(verifyChain: true);

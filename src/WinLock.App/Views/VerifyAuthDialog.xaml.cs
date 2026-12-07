@@ -11,8 +11,10 @@ public partial class VerifyAuthDialog : Window
     private readonly LockCoordinator _coordinator;
     private readonly bool _hasCustomCredential;
     private bool _helloAvailable;
+    private bool _isRecoveryMode;
 
     public bool VerifiedByWindowsHello { get; private set; }
+    public bool VerifiedByRecoveryKey { get; private set; }
     public string? VerifiedSecret { get; private set; }
 
     public VerifyAuthDialog(LockCoordinator coordinator, string actionTitle, string subtitle)
@@ -28,6 +30,11 @@ public partial class VerifyAuthDialog : Window
         {
             SecretPanel.Visibility = Visibility.Collapsed;
             ConfirmButton.Visibility = Visibility.Collapsed;
+        }
+
+        if (_coordinator.HasRecoveryKey())
+        {
+            ToggleRecoveryModeBtn.Visibility = Visibility.Visible;
         }
 
         Loaded += VerifyAuthDialog_Loaded;
@@ -49,13 +56,55 @@ public partial class VerifyAuthDialog : Window
         {
             HelloButton.Focus();
         }
+        else if (_coordinator.HasRecoveryKey())
+        {
+            SetRecoveryMode(true);
+        }
         else
         {
-            ShowError("No custom credential or Windows Hello is configured. Cannot verify.");
+            ShowError("No custom credential, recovery key, or Windows Hello is configured. Cannot verify.");
+        }
+    }
+
+    private void ToggleRecoveryModeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SetRecoveryMode(!_isRecoveryMode);
+    }
+
+    private void SetRecoveryMode(bool recovery)
+    {
+        _isRecoveryMode = recovery;
+        ErrorText.Visibility = Visibility.Collapsed;
+
+        if (_isRecoveryMode)
+        {
+            SecretPanel.Visibility = Visibility.Collapsed;
+            RecoveryKeyPanel.Visibility = Visibility.Visible;
+            ConfirmButton.Visibility = Visibility.Visible;
+            RecoveryKeyBox.Focus();
+        }
+        else
+        {
+            RecoveryKeyPanel.Visibility = Visibility.Collapsed;
+            SecretPanel.Visibility = _hasCustomCredential ? Visibility.Visible : Visibility.Collapsed;
+            ConfirmButton.Visibility = _hasCustomCredential ? Visibility.Visible : Visibility.Collapsed;
+            if (_hasCustomCredential)
+            {
+                SecretBox.Focus();
+            }
         }
     }
 
     private void SecretBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            VerifyCustom();
+        }
+    }
+
+    private void RecoveryKeyBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
@@ -71,6 +120,25 @@ public partial class VerifyAuthDialog : Window
 
     private void VerifyCustom()
     {
+        if (_isRecoveryMode)
+        {
+            string key = RecoveryKeyBox.Text.Trim();
+            UnlockResult keyRes = _coordinator.VerifyRecoveryKey(key.AsSpan());
+            if (keyRes.Succeeded)
+            {
+                VerifiedByWindowsHello = false;
+                VerifiedByRecoveryKey = true;
+                VerifiedSecret = null;
+                DialogResult = true;
+                Close();
+                return;
+            }
+
+            ShowError(keyRes.Message);
+            RecoveryKeyBox.Focus();
+            return;
+        }
+
         string candidate = SecretBox.Password;
         SecretBox.Clear();
 
@@ -78,6 +146,7 @@ public partial class VerifyAuthDialog : Window
         if (result.Succeeded)
         {
             VerifiedByWindowsHello = false;
+            VerifiedByRecoveryKey = false;
             VerifiedSecret = candidate;
             DialogResult = true;
             Close();
@@ -98,6 +167,7 @@ public partial class VerifyAuthDialog : Window
             if (result == WindowsHelloResult.Verified)
             {
                 VerifiedByWindowsHello = true;
+                VerifiedByRecoveryKey = false;
                 VerifiedSecret = null;
                 DialogResult = true;
                 Close();

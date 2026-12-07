@@ -403,7 +403,7 @@
                                    Margin="0,2,0,0" />
                     </StackPanel>
 
-                    <!-- Category & Guard Mode Pill -->
+                    <!-- Category, Schedule, Rules & Guard Mode Pills -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                         <Border CornerRadius="10"
                                 Background="#1CFFFFFF"
@@ -411,12 +411,22 @@
                                 Margin="0,0,6,0">
                             <TextBlock Text="{Binding CategoryLabel}" FontSize="11" Foreground="#CBD5E1" />
                         </Border>
+                        <Border CornerRadius="10"
+                                Background="#28A855F7"
+                                BorderBrush="#55A855F7"
+                                BorderThickness="1"
+                                Padding="8,4"
+                                Margin="0,0,6,0"
+                                Visibility="{Binding HasSchedule, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding ScheduleLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#E9D5FF" />
+                        </Border>
                         <Button Content="{Binding GuardActionLabel}"
                                 Tag="{Binding}"
                                 Click="CycleGuardActionButton_Click"
                                 ToolTip="Click to toggle Minimize &amp; Shield vs Strict Terminate mode"
                                 Visibility="{Binding IsLocked, Converter={StaticResource BoolToVis}}"
-                                Cursor="Hand">
+                                Cursor="Hand"
+                                Margin="0,0,6,0">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border CornerRadius="10"
@@ -428,6 +438,26 @@
                                                    FontSize="11"
                                                    FontWeight="SemiBold"
                                                    Foreground="#93C5FD" />
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                        <Button Content="Rules"
+                                Tag="{Binding}"
+                                Click="EditAppRuleButton_Click"
+                                ToolTip="Configure unlock grace period &amp; scheduled lock hours"
+                                Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border CornerRadius="10"
+                                            Background="#22FFFFFF"
+                                            BorderBrush="#36FFFFFF"
+                                            BorderThickness="1"
+                                            Padding="9,4">
+                                        <TextBlock Text="Rules"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#E2E8F0" />
                                     </Border>
                                 </ControlTemplate>
                             </Button.Template>
@@ -586,7 +616,41 @@
                     </Border>
                 </Grid>
 
-                <!-- 5. Hotkeys & System -->
+                <!-- 5. Vault & Intruder Alerts -->
+                <Grid>
+                    <Button x:Name="NavVaultBtn"
+                            Style="{StaticResource RailNavButton}"
+                            ToolTip="Encrypted File Vault &amp; Intruder Alerts"
+                            Click="NavVaultBtn_Click">
+                        <Path Data="M 2,5 H 16 V 15 H 2 Z M 2,5 L 5,2 H 9 L 11,5 M 9,8.5 V 11.5"
+                              Stroke="#CBD5E1"
+                              StrokeThickness="1.6"
+                              Width="18"
+                              Height="17"
+                              Stretch="Uniform" />
+                    </Button>
+                    <Border x:Name="IntruderBadgeBorder"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Margin="0,4,2,0"
+                            MinWidth="16"
+                            Height="16"
+                            CornerRadius="8"
+                            Background="#EF4444"
+                            Padding="4,0"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                        <TextBlock x:Name="IntruderBadgeText"
+                                   Text="0"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                </Grid>
+
+                <!-- 6. Hotkeys & System -->
                 <Button x:Name="NavHotkeysBtn"
                         Style="{StaticResource RailNavButton}"
                         ToolTip="Global Hotkeys &amp; System"
@@ -1430,6 +1494,62 @@
                                         Background="{StaticResource GlassCardBgSoft}"
                                         BorderBrush="{StaticResource GlassCardBorder}"
                                         BorderThickness="1"
+                                        Padding="20"
+                                        Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Portable Recovery Key" FontSize="15.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,4" />
+                                        <TextBlock x:Name="RecoveryKeyStatusText" Text="Status: Checking..." FontSize="12" Foreground="#93C5FD" Margin="0,0,0,10" />
+
+                                        <WrapPanel Margin="0,0,0,8">
+                                            <Button Content="Generate Recovery Key" Style="{StaticResource PrimaryPillButton}" Margin="0,0,8,8" Click="GenerateRecoveryKeyButton_Click" />
+                                            <Button Content="Reset Forgotten PIN with Key" Style="{StaticResource GlassPillButton}" Margin="0,0,0,8" Click="ToggleResetWithRecoveryButton_Click" />
+                                        </WrapPanel>
+
+                                        <Border x:Name="GeneratedRecoveryKeyBorder"
+                                                Visibility="Collapsed"
+                                                CornerRadius="12"
+                                                Background="#220A84FF"
+                                                BorderBrush="#550A84FF"
+                                                BorderThickness="1"
+                                                Padding="12"
+                                                Margin="0,4,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="Save this key safely — it is shown only once:" FontSize="11.5" Foreground="#E2E8F0" Margin="0,0,0,6" />
+                                                <DockPanel>
+                                                    <Button Content="Copy" DockPanel.Dock="Right" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="8,0,0,0" Click="CopyRecoveryKeyButton_Click" />
+                                                    <TextBox x:Name="GeneratedRecoveryKeyBox"
+                                                             IsReadOnly="True"
+                                                             FontFamily="Consolas"
+                                                             FontSize="12.5"
+                                                             FontWeight="Bold"
+                                                             Background="#22000000"
+                                                             Foreground="#FFFFFF"
+                                                             BorderThickness="0"
+                                                             Padding="8,5" />
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <StackPanel x:Name="ResetWithRecoveryPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <TextBlock Text="Enter 24-Char Recovery Key" FontSize="11.5" Foreground="#CBD5E1" Margin="0,0,0,4" />
+                                            <TextBox x:Name="RecoveryResetKeyInput" Style="{StaticResource GlassInputBox}" Margin="0,0,0,8" />
+                                            <TextBlock Text="New PIN (4-16 digits) or Password (8+ chars)" FontSize="11.5" Foreground="#CBD5E1" Margin="0,0,0,4" />
+                                            <PasswordBox x:Name="RecoveryResetNewSecretBox" Style="{StaticResource GlassPasswordBox}" Margin="0,0,0,8" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <ComboBox x:Name="RecoveryResetKindCombo" Style="{StaticResource GlassComboBox}" Width="140" Margin="0,0,10,0">
+                                                    <ComboBoxItem Content="Numeric PIN" Tag="Pin" IsSelected="True" />
+                                                    <ComboBoxItem Content="Password" Tag="Password" />
+                                                </ComboBox>
+                                                <Button Content="Apply Reset" Style="{StaticResource PrimaryPillButton}" Click="ApplyRecoveryResetButton_Click" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border CornerRadius="20"
+                                        Background="{StaticResource GlassCardBgSoft}"
+                                        BorderBrush="{StaticResource GlassCardBorder}"
+                                        BorderThickness="1"
                                         Padding="20">
                                     <StackPanel>
                                         <TextBlock Text="Screen Lock Quick Modes" FontSize="15.5" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,8" />
@@ -1457,10 +1577,15 @@
                                     <CheckBox x:Name="AppGuardEnabledCheck" Content="Enable real-time Installed App Privacy Guard" />
                                     <CheckBox x:Name="RequireAuthAppChangesCheck" Content="Require authentication to unlock/remove app rules in Dashboard" />
                                     <CheckBox x:Name="RelockOnScreenLockCheck" Content="Automatically re-lock all apps when workstation screen locks" />
+                                    <CheckBox x:Name="ProtectAdminToolsCheck" Content="Protect Task Manager &amp; Registry Editor (Anti-Tamper)" />
+                                    <CheckBox x:Name="IdleLockScreenCheck" Content="Also lock entire workstation screen on idle timeout" />
+                                    <CheckBox x:Name="CaptureIntruderAlertsCheck" Content="Record intruder alert on repeated failed unlock attempts" />
+                                    <CheckBox x:Name="CaptureIntruderPhotoCheck" Content="Capture webcam snapshot on intruder alert (if camera available)" />
                                     <CheckBox x:Name="RequireAuthExitCheck" Content="Require authentication before exiting WinLock from system tray" />
                                     <CheckBox x:Name="RequireAuthSettingsCheck" Content="Require authentication before opening Dashboard from tray" />
                                     <CheckBox x:Name="CoverAllMonitorsCheck" Content="Cover all connected monitors during Custom/Hybrid screen lock" />
                                     <CheckBox x:Name="StartWithWindowsCheck" Content="Launch WinLock automatically when signing into Windows" />
+                                    <CheckBox x:Name="UseTaskSchedulerCheck" Content="Use Windows Task Scheduler (On-Logon) for boot startup" />
                                     <CheckBox x:Name="StartMinimizedCheck" Content="Always start minimized in system tray" Margin="0,5,0,14" />
 
                                     <Grid Margin="0,0,0,14">
@@ -1469,6 +1594,8 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
@@ -1487,17 +1614,23 @@
                                         <TextBlock Grid.Row="1" Grid.Column="0" Text="App Unlock Grace (min, 0=on exit)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
                                         <TextBox x:Name="AppUnlockMinutesBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
 
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Failed Attempts Before Lockout" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
-                                        <TextBox x:Name="MaxAttemptsBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Idle Auto-Relock (min, 0=off)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="IdleRelockBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
 
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Auto-Escalate to Windows Lock" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
-                                        <TextBox x:Name="AutoEscalateBox" Grid.Row="3" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Intruder Alert Threshold (1-20)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="IntruderThresholdBox" Grid.Row="3" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
 
-                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Base Cooldown (seconds)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
-                                        <TextBox x:Name="BaseLockoutBox" Grid.Row="4" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Failed Attempts Before Lockout" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="MaxAttemptsBox" Grid.Row="4" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
 
-                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Max Cooldown (seconds)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
-                                        <TextBox x:Name="MaxLockoutBox" Grid.Row="5" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Auto-Escalate to Windows Lock" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="AutoEscalateBox" Grid.Row="5" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Base Cooldown (seconds)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="BaseLockoutBox" Grid.Row="6" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
+
+                                        <TextBlock Grid.Row="7" Grid.Column="0" Text="Max Cooldown (seconds)" VerticalAlignment="Center" Margin="0,0,0,10" FontSize="12.5" />
+                                        <TextBox x:Name="MaxLockoutBox" Grid.Row="7" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
                                     </Grid>
 
                                     <Button Content="Save Security &amp; Guard Settings"
@@ -1621,9 +1754,30 @@
                                 </StackPanel>
                             </Border>
 
+                            <Border CornerRadius="20"
+                                    Background="{StaticResource GlassCardBgSoft}"
+                                    BorderBrush="{StaticResource GlassCardBorder}"
+                                    BorderThickness="1"
+                                    Padding="20"
+                                    Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Global Boss-Key Panic Hotkey" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,0,4" />
+                                    <TextBlock Text="Instantly minimizes and re-locks all guarded applications in one keystroke." FontSize="12" Foreground="#9CA3AF" Margin="0,0,0,12" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox x:Name="BossCtrlCheck" Content="Ctrl" Margin="0,0,16,0" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="BossAltCheck" Content="Alt" Margin="0,0,16,0" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="BossShiftCheck" Content="Shift" Margin="0,0,16,0" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="BossWinCheck" Content="Win" Margin="0,0,18,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="Key:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ComboBox x:Name="BossKeyCombo" Style="{StaticResource GlassComboBox}" Width="130" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="BossHotkeyStatusText" Text="" FontSize="12" Foreground="#93C5FD" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
                                 <Button Content="Apply &amp; Save Hotkeys" Style="{StaticResource PrimaryPillButton}" Margin="0,0,10,0" Click="SaveHotkeysButton_Click" />
-                                <Button Content="Reset Defaults (Ctrl+Alt+L / Ctrl+Alt+Shift+L)" Style="{StaticResource GlassPillButton}" Click="ResetHotkeysButton_Click" />
+                                <Button Content="Reset Defaults (Ctrl+Alt+L / Ctrl+Alt+Shift+L / Ctrl+Alt+H)" Style="{StaticResource GlassPillButton}" Click="ResetHotkeysButton_Click" />
                             </StackPanel>
 
                             <Border CornerRadius="20"
@@ -1634,12 +1788,201 @@
                                 <StackPanel>
                                     <TextBlock Text="WinLock Privacy &amp; Security Architecture" FontSize="14" FontWeight="SemiBold" Foreground="#93C5FD" Margin="0,0,0,6" />
                                     <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="#E2E8F0">
-                                        App lock rules and custom credentials are encrypted at rest with Windows DPAPI (CurrentUser) and hashed with Argon2id (64 MiB). The background App Privacy Guard hooks Windows foreground changes and process launches to shield locked applications before unauthorized access, while every lock/unlock event is recorded in a tamper-evident SHA-256 hash-chained audit log.
+                                        App lock rules, recovery key verifiers, intruder captures, and custom credentials are encrypted at rest with Windows DPAPI (CurrentUser) and hashed with Argon2id (64 MiB). Vaulted files and folders are encrypted with AES-256-CBC + HMAC-SHA256. The background App Privacy Guard hooks Windows foreground changes and process launches to shield locked applications, while every event is recorded in a tamper-evident SHA-256 hash-chained audit log.
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- VIEW 5: ENCRYPTED VAULT & INTRUDER ALERTS -->
+                    <Grid x:Name="VaultView" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left Panel: Encrypted File & Folder Vault -->
+                        <Border Grid.Column="0"
+                                CornerRadius="20"
+                                Background="{StaticResource GlassCardBgSoft}"
+                                BorderBrush="{StaticResource GlassCardBorder}"
+                                BorderThickness="1"
+                                Padding="18"
+                                Margin="0,0,10,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                                    <StackPanel DockPanel.Dock="Left">
+                                        <TextBlock Text="Encrypted Privacy Vault" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                        <TextBlock Text="AES-256 + HMAC-SHA256 protected files &amp; folders" FontSize="11.5" Foreground="#9CA3AF" />
+                                    </StackPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Content="+ Lock File" Style="{StaticResource PrimaryPillButton}" Padding="12,6" FontSize="11.5" Margin="0,0,6,0" Click="VaultLockFileButton_Click" />
+                                        <Button Content="+ Lock Folder" Style="{StaticResource GlassPillButton}" Padding="12,6" FontSize="11.5" Click="VaultLockFolderButton_Click" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <ListBox x:Name="VaultItemsList"
+                                         Grid.Row="1"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <ContentPresenter />
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="14" Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" Padding="12,10" Margin="0,0,0,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="34" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="30" Height="30" CornerRadius="9" Background="#280A84FF">
+                                                        <TextBlock Text="{Binding KindGlyph}" FontSize="13" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Margin="8,0,10,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding OriginalName}" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="Restore" Tag="{Binding}" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" Click="VaultRestoreButton_Click" />
+                                                    <Button Grid.Column="3" Content="Delete" Tag="{Binding}" Style="{StaticResource DangerPillButton}" Padding="10,4" FontSize="11" Click="VaultDeleteButton_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <TextBlock x:Name="VaultEmptyText"
+                                           Grid.Row="1"
+                                           Text="No files or folders locked in vault yet."
+                                           FontSize="12.5"
+                                           Foreground="#9CA3AF"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Right Panel: Intruder Alerts & Webcam Snapshots -->
+                        <Border Grid.Column="1"
+                                CornerRadius="20"
+                                Background="{StaticResource GlassCardBgSoft}"
+                                BorderBrush="{StaticResource GlassCardBorder}"
+                                BorderThickness="1"
+                                Padding="18"
+                                Margin="6,0,0,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                                    <StackPanel DockPanel.Dock="Left">
+                                        <TextBlock Text="Intruder Alerts" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                        <TextBlock x:Name="IntruderSummaryText" Text="0 alerts recorded" FontSize="11.5" Foreground="#9CA3AF" />
+                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right"
+                                            HorizontalAlignment="Right"
+                                            Content="Clear Alerts"
+                                            Style="{StaticResource DangerPillButton}"
+                                            Padding="12,6"
+                                            FontSize="11.5"
+                                            Click="ClearIntruderAlertsButton_Click" />
+                                </DockPanel>
+
+                                <ListBox x:Name="IntruderAlertsList"
+                                         Grid.Row="1"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <ContentPresenter />
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="14" Background="#18FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" Padding="12,10" Margin="0,0,0,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="#FECACA" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1"
+                                                            Content="View Photo"
+                                                            Tag="{Binding}"
+                                                            Style="{StaticResource GlassPillButton}"
+                                                            Padding="10,4"
+                                                            FontSize="11"
+                                                            Visibility="{Binding HasPhoto, Converter={StaticResource BoolToVis}}"
+                                                            Click="ViewIntruderPhotoButton_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <TextBlock x:Name="IntruderEmptyText"
+                                           Grid.Row="1"
+                                           Text="No failed-attempt intruder alerts recorded."
+                                           FontSize="12.5"
+                                           Foreground="#9CA3AF"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed" />
+
+                                <Border x:Name="IntruderPhotoPreviewBorder"
+                                        Grid.Row="2"
+                                        Visibility="Collapsed"
+                                        CornerRadius="14"
+                                        Background="#22000000"
+                                        BorderBrush="#34FFFFFF"
+                                        BorderThickness="1"
+                                        Padding="10"
+                                        Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock x:Name="IntruderPhotoCaptionText" Text="Captured Snapshot" FontSize="11.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                            <Button Content="Hide" DockPanel.Dock="Right" HorizontalAlignment="Right" Style="{StaticResource GlassPillButton}" Padding="8,2" FontSize="10.5" Click="HideIntruderPhotoButton_Click" />
+                                        </DockPanel>
+                                        <Image x:Name="IntruderPhotoImage" MaxHeight="160" Stretch="Uniform" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </Grid>
 
                 <!-- Footer Status Strip -->
