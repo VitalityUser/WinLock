@@ -113,151 +113,923 @@
   }
   </script>
 
+  <!-- Editorial Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
   <style>
     :root {
-      --bg: #14161a;
-      --glass: rgba(255, 255, 255, 0.08);
-      --glass-border: rgba(255, 255, 255, 0.16);
-      --text: #f8fafc;
-      --muted: #9ca3af;
+      --bg: #f6f5f2;
+      --surface: #ffffff;
+      --surface-glass: rgba(255, 255, 255, 0.84);
+      --ink: #141413;
+      --muted: #6b6a66;
+      --hairline: rgba(20, 20, 19, 0.08);
+      --shadow-soft: 0 22px 55px rgba(17, 24, 39, 0.08);
+      --shadow-float: 0 18px 40px rgba(17, 24, 39, 0.11);
       --blue: #0a84ff;
-      --blue-light: #93c5fd;
+      --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+      --sans: "Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     }
+
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-      background: radial-gradient(circle at 20% 10%, #1d2a44 0%, #14161a 48%, #0d0f13 100%);
-      color: var(--text);
-      line-height: 1.6;
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at 50% 0%, #ffffff 0%, #f6f5f2 55%, #efede8 100%);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
     }
-    .container { max-width: 1040px; margin: 0 auto; padding: 36px 20px 64px; }
-    .hero {
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
-      border-radius: 28px;
-      padding: 40px 32px;
-      text-align: center;
-      backdrop-filter: blur(16px);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+    .page-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 24px 72px;
     }
-    .hero img { width: 92px; height: 92px; border-radius: 22px; }
-    h1 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); margin: 14px 0 10px; letter-spacing: -0.02em; }
-    .subtitle { color: #cbd5e1; max-width: 720px; margin: 0 auto 24px; font-size: 1.05rem; }
-    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-    .btn {
-      display: inline-block;
-      padding: 12px 22px;
-      border-radius: 999px;
-      font-weight: 600;
-      text-decoration: none;
-      font-size: 0.95rem;
-    }
-    .btn-primary { background: linear-gradient(135deg, #1a8eff, #0070f0); color: #fff; }
-    .btn-glass { background: rgba(255, 255, 255, 0.1); color: #f1f5f9; border: 1px solid var(--glass-border); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 16px;
-      margin-top: 28px;
+      padding: 8px 4px 24px;
     }
-    .card {
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
-      border-radius: 20px;
-      padding: 20px;
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
     }
-    .card h2, .card h3 { margin-top: 0; font-size: 1.1rem; color: #fff; }
-    .card p { margin-bottom: 0; color: var(--muted); font-size: 0.94rem; }
-    section { margin-top: 34px; }
-    h2.section-title { font-size: 1.45rem; margin-bottom: 14px; }
-    .faq-item {
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
-      border-radius: 16px;
-      padding: 18px 20px;
+
+    .brand img {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+    }
+
+    .brand sup {
+      font-size: 0.62rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-left: 1px;
+    }
+
+    .pill-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid var(--hairline);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.03);
+    }
+
+    .pill-nav a {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 0.84rem;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 999px;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .pill-nav a:hover,
+    .pill-nav a.active {
+      background: #ffffff;
+      color: var(--ink);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    }
+
+    .btn-dark {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--ink);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 11px 20px;
+      border-radius: 999px;
+      box-shadow: 0 10px 24px rgba(20, 20, 19, 0.16);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .btn-dark:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 14px 30px rgba(20, 20, 19, 0.22);
+    }
+
+    .btn-light {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      color: var(--ink);
+      border: 1px solid var(--hairline);
+      text-decoration: none;
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 11px 20px;
+      border-radius: 999px;
+      box-shadow: 0 8px 20px rgba(20, 20, 19, 0.05);
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+
+    .btn-light:hover {
+      transform: translateY(-1px);
+      border-color: rgba(20, 20, 19, 0.22);
+    }
+
+    /* Hero Canvas */
+    .hero-stage {
+      position: relative;
+      padding: 36px 24px 28px;
+      border-radius: 34px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(246, 245, 242, 0.45) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: var(--shadow-soft);
+      overflow: hidden;
+    }
+
+    /* Rotating Circular Seal */
+    .seal-badge {
+      position: absolute;
+      top: 34px;
+      right: 48px;
+      width: 82px;
+      height: 82px;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+    }
+
+    .seal-svg {
+      width: 82px;
+      height: 82px;
+      animation: spinSlow 24s linear infinite;
+    }
+
+    .seal-star {
+      position: absolute;
+      font-size: 1.05rem;
+      color: var(--ink);
+    }
+
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .hero-copy {
+      position: relative;
+      z-index: 3;
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto;
+    }
+
+    h1.hero-title {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(2.85rem, 6vw, 4.75rem);
+      line-height: 0.98;
+      letter-spacing: -0.025em;
+      margin: 0 0 16px;
+      color: var(--ink);
+    }
+
+    h1.hero-title em {
+      font-style: italic;
+      display: block;
+    }
+
+    .hero-sub {
+      color: var(--muted);
+      font-size: 0.98rem;
+      max-width: 520px;
+      margin: 0 auto 24px;
+    }
+
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    /* Curved Connector Arcs + Orbit Stage */
+    .orbit-scene {
+      position: relative;
+      min-height: 360px;
+      margin-top: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .connector-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Left & Right Tilted Editorial Cards */
+    .float-note {
+      position: absolute;
+      z-index: 3;
+      width: 196px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: var(--shadow-float);
+      backdrop-filter: blur(14px);
+    }
+
+    .float-note-left {
+      left: 36px;
+      top: -42px;
+      transform: rotate(-6deg);
+    }
+
+    .float-note-right {
+      right: 36px;
+      top: 12px;
+      transform: rotate(5deg);
+    }
+
+    .note-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: #f1f0ec;
+      display: grid;
+      place-items: center;
+      font-size: 0.9rem;
+      margin-bottom: 12px;
+      color: var(--ink);
+    }
+
+    .avatar-strip {
+      display: flex;
+      align-items: center;
       margin-bottom: 12px;
     }
-    .faq-item h3 { margin: 0 0 6px; font-size: 1.02rem; color: var(--blue-light); }
-    .faq-item p { margin: 0; color: #cbd5e1; font-size: 0.94rem; }
-    footer {
-      margin-top: 44px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.9rem;
+
+    .mini-chip {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: #ffffff;
+      margin-left: -6px;
+      background: #0a84ff;
     }
-    footer a { color: var(--blue-light); text-decoration: none; }
+
+    .mini-chip:first-child { margin-left: 0; background: #141413; }
+    .mini-chip.c2 { background: #2563eb; }
+    .mini-chip.c3 { background: #16a34a; }
+    .mini-chip.plus { background: #f1f0ec; color: var(--ink); font-weight: 700; }
+
+    .float-note h2 {
+      font-size: 0.92rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin: 0 0 6px;
+      color: var(--ink);
+    }
+
+    .float-note p {
+      margin: 0;
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    /* Centerpiece WinLock Core + Orbiting Cards */
+    .orbit-cluster {
+      position: relative;
+      z-index: 2;
+      width: 560px;
+      max-width: 100%;
+      height: 320px;
+      display: grid;
+      place-items: center;
+    }
+
+    .core-halo {
+      position: relative;
+      width: 184px;
+      height: 184px;
+      border-radius: 44px;
+      background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e9eef8 65%, #dfe6f3 100%);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 30px 70px rgba(10, 132, 255, 0.16), 0 12px 30px rgba(17, 24, 39, 0.08);
+      display: grid;
+      place-items: center;
+    }
+
+    .core-halo img {
+      width: 112px;
+      height: 112px;
+      filter: drop-shadow(0 14px 24px rgba(10, 132, 255, 0.25));
+    }
+
+    .orbit-card {
+      position: absolute;
+      border-radius: 18px;
+      padding: 13px 16px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 18px 42px rgba(17, 24, 39, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.78);
+      min-width: 158px;
+      transition: transform 0.25s ease;
+    }
+
+    .orbit-card:hover {
+      transform: translateY(-4px) scale(1.02);
+    }
+
+    .orbit-card .tag-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .dot-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .orbit-card strong {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .orbit-card span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .oc-1 { top: 24px; left: 54px; transform: rotate(-4deg); }
+    .oc-2 { bottom: 38px; left: 26px; transform: rotate(-2deg); }
+    .oc-3 { top: 48px; right: 32px; transform: rotate(4deg); }
+    .oc-4 {
+      bottom: 24px;
+      right: 46px;
+      transform: rotate(3deg);
+      background: rgba(20, 22, 27, 0.92);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+    .oc-4 strong { color: #ffffff; }
+    .oc-4 span { color: #9ca3af; }
+
+    /* Hero Bottom Anchors */
+    .hero-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 8px;
+      padding: 0 12px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .trust-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chaos-note {
+      text-align: right;
+    }
+
+    .chaos-note .star {
+      display: block;
+      font-size: 1rem;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    /* Editorial Sections Below Fold */
+    .section-block {
+      margin-top: 64px;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .section-eyebrow {
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 6px;
+    }
+
+    .section-head h2 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(2rem, 3.6vw, 2.75rem);
+      line-height: 1.05;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 440px;
+      font-size: 0.94rem;
+    }
+
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .bento-card {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: 0 12px 30px rgba(17, 24, 39, 0.04);
+    }
+
+    .bento-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.04rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .bento-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .step-num {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    /* Security Table Card */
+    .security-card {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 24px;
+      padding: 8px 24px;
+      box-shadow: 0 12px 32px rgba(17, 24, 39, 0.05);
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 16px 12px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    tr:last-child td { border-bottom: none; }
+    th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    td strong { color: var(--ink); }
+
+    /* FAQ Accordion */
+    .faq-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    details.faq-item {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 18px;
+      padding: 18px 22px;
+      box-shadow: 0 8px 24px rgba(17, 24, 39, 0.03);
+    }
+
+    details.faq-item summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 0.98rem;
+      color: var(--ink);
+    }
+
+    details.faq-item summary::-webkit-details-marker { display: none; }
+
+    details.faq-item p {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    /* Editorial Footer */
+    .footer-bar {
+      margin-top: 64px;
+      padding-top: 24px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .footer-links a:hover { text-decoration: underline; }
+
+    @media (max-width: 920px) {
+      .pill-nav { display: none; }
+      .float-note, .seal-badge, .connector-svg { display: none; }
+      .bento-grid, .steps-grid { grid-template-columns: 1fr; }
+      .orbit-scene { min-height: 290px; }
+      .oc-1 { left: 6px; top: 8px; }
+      .oc-2 { left: 6px; bottom: 8px; }
+      .oc-3 { right: 6px; top: 8px; }
+      .oc-4 { right: 6px; bottom: 8px; }
+    }
   </style>
 </head>
 <body>
-  <main class="container">
-    <header class="hero">
-      <img src="assets/WinLockLogo.png" alt="WinLock — Windows App Locker Logo" />
-      <h1>WinLock — Windows 11 &amp; 10 App Locker, File Vault &amp; Privacy Guard</h1>
-      <p class="subtitle">
-        WinLock lets you password-protect or Windows Hello-lock any installed Windows application, encrypt private files and folders with AES-256, and catch unauthorized unlock attempts — all from a frosted dark glass Bento dashboard.
-      </p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/VitalityUser/WinLock/releases/latest">Download WinLock.exe (v1.0.0)</a>
-        <a class="btn btn-glass" href="https://github.com/VitalityUser/WinLock">View on GitHub</a>
-      </div>
+  <div class="page-shell">
+    <!-- Top Navigation -->
+    <header class="topbar">
+      <a class="brand" href="#top">
+        <img src="assets/WinLockLogo.png" alt="WinLock Logo" />
+        <span>WinLock<sup>®</sup></span>
+      </a>
+
+      <nav class="pill-nav" aria-label="Primary Navigation">
+        <a href="#features" class="active">Features</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#security">Security</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <a class="btn-dark" href="https://github.com/VitalityUser/WinLock/releases/latest">
+        <span>Get the app</span>
+        <span aria-hidden="true">↗</span>
+      </a>
     </header>
 
-    <section aria-label="Core Features">
-      <h2 class="section-title">Why Use WinLock on Windows 11 &amp; Windows 10?</h2>
-      <div class="grid">
-        <article class="card">
-          <h3>Installed App Privacy Guard</h3>
-          <p>Automatically discovers Start Menu, registry, and running apps (Chrome, WhatsApp, Discord, Steam, or any custom .exe) and shields or terminates unauthorized launches until verified.</p>
-        </article>
-        <article class="card">
-          <h3>Argon2id + Windows Hello + DPAPI</h3>
-          <p>Custom PINs and passwords are derived with Argon2id (64 MiB) and wrapped in CurrentUser DPAPI, alongside native Windows Hello fingerprint, face, and PIN prompts.</p>
-        </article>
-        <article class="card">
-          <h3>Per-App Rules &amp; Schedules</h3>
-          <p>Configure per-app unlock grace timers, auto-relock on exit, and scheduled time-window locks across weekdays and overnight hours.</p>
-        </article>
-        <article class="card">
-          <h3>AES-256 Encrypted File Vault</h3>
-          <p>Lock sensitive documents and folders inside WinLock's local privacy vault encrypted with AES-256-CBC + HMAC-SHA256 integrity checks.</p>
-        </article>
-        <article class="card">
-          <h3>Intruder Alerts &amp; Webcam Capture</h3>
-          <p>Logs repeated failed unlock attempts and optionally captures DPAPI-encrypted webcam snapshots viewable only after authentication.</p>
-        </article>
-        <article class="card">
-          <h3>Idle Relock, Boss-Key &amp; Boot Guard</h3>
-          <p>Re-locks apps on idle, provides an instant Ctrl+Alt+H Boss-Key panic shortcut, optionally guards Task Manager/Regedit, and starts at Windows boot.</p>
-        </article>
+    <!-- Editorial Hero Stage -->
+    <main id="top">
+      <section class="hero-stage" aria-label="WinLock Overview">
+        <!-- Rotating Circular Stamp -->
+        <div class="seal-badge" aria-hidden="true">
+          <svg class="seal-svg" viewBox="0 0 100 100">
+            <defs>
+              <path id="sealCircle" d="M 50, 50 m -36, 0 a 36,36 0 1,1 72,0 a 36,36 0 1,1 -72,0" />
+            </defs>
+            <text fill="#141413" font-size="8.2" font-weight="700" letter-spacing="2.1">
+              <textPath href="#sealCircle">PRIVACY FIRST · WINDOWS 10 &amp; 11 · </textPath>
+            </text>
+          </svg>
+          <span class="seal-star">✦</span>
+        </div>
+
+        <div class="hero-copy">
+          <h1 class="hero-title">
+            Lock your apps
+            <em>for a safer Windows.</em>
+          </h1>
+          <p class="hero-sub">
+            WinLock helps you password-protect installed Windows apps, encrypt private folders with AES-256, and catch intruder attempts — all in one calm frosted-glass dashboard.
+          </p>
+          <div class="hero-ctas">
+            <a class="btn-dark" href="https://github.com/VitalityUser/WinLock/releases/latest">
+              <span>Download free</span>
+              <span aria-hidden="true">→</span>
+            </a>
+            <a class="btn-light" href="https://github.com/VitalityUser/WinLock">
+              <span>View on GitHub</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Orbiting Cards & Connected Notes -->
+        <div class="orbit-scene">
+          <svg class="connector-svg" viewBox="0 0 1100 360" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M 140 50 Q 190 250 380 225" fill="none" stroke="rgba(20,20,19,0.14)" stroke-width="1.2" />
+            <path d="M 960 110 Q 910 275 720 225" fill="none" stroke="rgba(20,20,19,0.14)" stroke-width="1.2" />
+          </svg>
+
+          <!-- Left Tilted Card -->
+          <aside class="float-note float-note-left">
+            <div class="note-icon">🔒</div>
+            <h2>Lock installed apps instantly.</h2>
+            <p>Chrome, WhatsApp, Discord, or any custom .exe protected in one click.</p>
+          </aside>
+
+          <!-- Right Tilted Card -->
+          <aside class="float-note float-note-right">
+            <div class="avatar-strip" aria-hidden="true">
+              <span class="mini-chip">W</span>
+              <span class="mini-chip c2">C</span>
+              <span class="mini-chip c3">D</span>
+              <span class="mini-chip plus">+</span>
+            </div>
+            <h2>Protected at boot, ready anytime.</h2>
+            <p>Auto-start in tray, scheduled hours, and Boss-Key Ctrl+Alt+H.</p>
+          </aside>
+
+          <!-- Centerpiece WinLock Core + 4 Orbiting Feature Pills -->
+          <div class="orbit-cluster">
+            <div class="core-halo">
+              <img src="assets/WinLockLogo.png" alt="WinLock Shield Core" />
+            </div>
+
+            <div class="orbit-card oc-1">
+              <div class="tag-row">
+                <span class="dot-badge" style="background:#22c55e;">✓</span>
+                <strong>App Shield</strong>
+              </div>
+              <span>Minimize or Strict Block</span>
+            </div>
+
+            <div class="orbit-card oc-2">
+              <div class="tag-row">
+                <span class="dot-badge" style="background:#8b5cf6;">🔑</span>
+                <strong>Argon2id + Hello</strong>
+              </div>
+              <span>64 MiB + Biometrics</span>
+            </div>
+
+            <div class="orbit-card oc-3">
+              <div class="tag-row">
+                <span class="dot-badge" style="background:#f59e0b;">📁</span>
+                <strong>AES-256 Vault</strong>
+              </div>
+              <span>Encrypt files &amp; folders</span>
+            </div>
+
+            <div class="orbit-card oc-4">
+              <div class="tag-row">
+                <span class="dot-badge" style="background:#0a84ff;">⚡</span>
+                <strong>Boss-Key Panic</strong>
+              </div>
+              <span>Ctrl+Alt+H instant lock</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Corner Micro-Copy -->
+        <div class="hero-bottom">
+          <div class="trust-stack">
+            <span>Built for Windows 10 &amp; 11 (x64) · 100% local &amp; open source.</span>
+            <div class="avatar-strip" aria-hidden="true" style="margin-bottom:0;">
+              <span class="mini-chip">11</span>
+              <span class="mini-chip c2">10</span>
+              <span class="mini-chip c3">64</span>
+              <span class="mini-chip plus">✓</span>
+            </div>
+          </div>
+          <div class="chaos-note">
+            <span class="star" aria-hidden="true">✦</span>
+            <span>Zero cloud.<br />Total privacy.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features Bento Grid -->
+      <section id="features" class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">Privacy Suite</div>
+            <h2>Everything locked.<br />Controlled in one place.</h2>
+          </div>
+          <p>WinLock combines real-time Windows app locking, encrypted folder storage, and brute-force defense without any background cloud accounts.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card">
+            <h3>Installed App Discovery</h3>
+            <p>Scans Start Menu shortcuts, App Paths, 32/64-bit Uninstall registry, and running GUI apps — plus manual .exe browsing for portable software.</p>
+          </article>
+          <article class="bento-card">
+            <h3>Per-App Rules &amp; Schedules</h3>
+            <p>Configure unlock grace timers, auto-relock on exit, and weekday or overnight time-window schedules per application.</p>
+          </article>
+          <article class="bento-card">
+            <h3>AES-256 Encrypted File Vault</h3>
+            <p>Encrypt sensitive documents and entire folders with a DPAPI-protected master key using streaming AES-256-CBC + HMAC-SHA256.</p>
+          </article>
+          <article class="bento-card">
+            <h3>Intruder Alerts &amp; Snapshots</h3>
+            <p>Records repeated failed unlock attempts and optionally captures DPAPI-encrypted webcam photos via Windows MediaCapture.</p>
+          </article>
+          <article class="bento-card">
+            <h3>Idle Relock &amp; Boss-Key</h3>
+            <p>Automatically re-locks unlocked apps on inactivity or instantly shields everything with the configurable Ctrl+Alt+H panic hotkey.</p>
+          </article>
+          <article class="bento-card">
+            <h3>Boot Guard &amp; Anti-Tamper</h3>
+            <p>One-click Auto-Start on Windows Boot toggle (HKCU\Run or Task Scheduler) plus optional locking for Taskmgr.exe and regedit.exe.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- How It Works -->
+      <section id="how-it-works" class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">Quick Start</div>
+            <h2>Ready in under a minute.</h2>
+          </div>
+          <p>Standalone single-file WinLock.exe runs natively on Windows 10 and Windows 11 with zero external runtime setup.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="bento-card">
+            <div class="step-num">1</div>
+            <h3>Download WinLock.exe</h3>
+            <p>Grab the standalone Windows x64 release from GitHub Releases and launch it to open the frosted Bento dashboard.</p>
+          </article>
+          <article class="bento-card">
+            <div class="step-num">2</div>
+            <h3>Set PIN or Windows Hello</h3>
+            <p>Configure a custom PIN/password (hashed with Argon2id) or pair Windows Hello biometrics, plus a 24-character Portable Recovery Key.</p>
+          </article>
+          <article class="bento-card">
+            <div class="step-num">3</div>
+            <h3>Lock Apps &amp; Vault Folders</h3>
+            <p>Toggle Locked next to any installed app, enable Auto-Start on Boot, and close to the system tray to keep protection running.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Security Architecture -->
+      <section id="security" class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">Security Architecture</div>
+            <h2>Built on real cryptography.</h2>
+          </div>
+          <p>Every rule, verifier, vault payload, and audit log entry is cryptographically protected locally on your machine.</p>
+        </div>
+
+        <div class="security-card">
+          <table>
+            <thead>
+              <tr>
+                <th>Protection Layer</th>
+                <th>Implementation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>PIN &amp; Password Hashing</strong></td>
+                <td>Argon2id v1.3 (65,536 KiB RAM, 4 iterations, 2 lanes) with constant-time comparison and buffer zeroing.</td>
+              </tr>
+              <tr>
+                <td><strong>OS Biometric Auth</strong></td>
+                <td>Native Windows Hello via <code>UserConsentVerifierInterop</code> and kernel-enforced <code>LockWorkStation()</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Local Rule &amp; Key Encryption</strong></td>
+                <td>Windows DPAPI (<code>DataProtectionScope.CurrentUser</code>) with current-user-only NTFS ACL directory hardening.</td>
+              </tr>
+              <tr>
+                <td><strong>File &amp; Folder Vault</strong></td>
+                <td>Streaming AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC) verified before decryption.</td>
+              </tr>
+              <tr>
+                <td><strong>Audit Log Integrity</strong></td>
+                <td>Append-only SHA-256 hash-chained <code>audit.jsonl</code> verifiable inside the Dashboard.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- FAQ Section -->
+      <section id="faq" class="section-block">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">FAQ</div>
+            <h2>Common questions.</h2>
+          </div>
+          <p>Everything you need to know about locking apps, encrypting folders, and recovering access on Windows.</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>How do I lock installed apps like Chrome, WhatsApp, or Discord on Windows 11 or Windows 10?</summary>
+            <p>Download and open WinLock.exe. WinLock automatically discovers installed desktop applications from your Start Menu, App Paths, Uninstall registry, and running processes. Toggle Locked next to any app (or click + Add App to pick any .exe) so opening that app requires your Custom PIN, password, or Windows Hello.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Does WinLock support Windows Hello fingerprint, face unlock, or Windows PIN?</summary>
+            <p>Yes. WinLock integrates with Windows UserConsentVerifierInterop so you can authenticate using Windows Hello biometrics or your Windows PIN without WinLock ever accessing your OS credentials directly.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can WinLock encrypt private files and folders on Windows?</summary>
+            <p>Yes. WinLock includes a built-in Privacy Vault that encrypts individual files and entire folders using a DPAPI-protected master key with streaming AES-256-CBC and HMAC-SHA256 verification.</p>
+          </details>
+          <details class="faq-item">
+            <summary>What happens if I forget my custom WinLock PIN?</summary>
+            <p>WinLock lets you generate a one-time 24-character Portable Recovery Key stored as an Argon2id hash inside DPAPI-protected storage. You can use that recovery key in any verification dialog or Settings to reset a forgotten PIN.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can WinLock start automatically when Windows boots?</summary>
+            <p>Yes. Use the Auto-Start on Boot toggle on the WinLock Dashboard or enable Windows Task Scheduler On-Logon mode in Security Settings so WinLock launches guarded in the system tray at Windows sign-in.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer-bar">
+      <div>
+        <strong>WinLock</strong> · Dev : <a href="https://github.com/VitalityUser" style="color:inherit;">VitalityUser</a>
       </div>
-    </section>
-
-    <section aria-label="Frequently Asked Questions">
-      <h2 class="section-title">Frequently Asked Questions</h2>
-      <article class="faq-item">
-        <h3>How do I lock installed apps like Chrome, WhatsApp, or Discord on Windows 11 or 10?</h3>
-        <p>Run WinLock.exe, find the app in the Installed Applications list (or add any .exe manually), and switch its toggle to Locked. Opening that app immediately prompts for your PIN, password, or Windows Hello.</p>
-      </article>
-      <article class="faq-item">
-        <h3>Does WinLock support Windows Hello biometrics and Windows PIN?</h3>
-        <p>Yes. WinLock delegates biometric and Windows PIN prompts to Windows' official UserConsentVerifierInterop API without reading or storing your OS password.</p>
-      </article>
-      <article class="faq-item">
-        <h3>Can WinLock lock private folders and files?</h3>
-        <p>Yes. Use the Encrypted Privacy Vault tab to lock individual files or entire folders using AES-256-CBC + HMAC-SHA256 with a DPAPI-protected master key.</p>
-      </article>
-      <article class="faq-item">
-        <h3>What if I forget my custom PIN?</h3>
-        <p>Generate a 24-character Portable Recovery Key in Security Settings to verify identity or reset a forgotten PIN without losing access.</p>
-      </article>
-    </section>
-
-    <footer>
-      Developed by <strong>VitalityUser</strong> ·
-      <a href="https://github.com/VitalityUser">github.com/VitalityUser</a> ·
-      <a href="https://github.com/VitalityUser/WinLock/releases/latest">Releases</a>
+      <div class="footer-links">
+        <a href="https://github.com/VitalityUser/WinLock/releases/latest">Download v1.0.0</a>
+        <a href="https://github.com/VitalityUser/WinLock">GitHub Repository</a>
+        <a href="https://github.com/VitalityUser">github.com/VitalityUser</a>
+        <a href="llms.txt">llms.txt</a>
+      </div>
     </footer>
-  </main>
+  </div>
 </body>
 </html>
