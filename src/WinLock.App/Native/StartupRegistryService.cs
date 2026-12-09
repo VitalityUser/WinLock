@@ -14,6 +14,7 @@ public sealed class StartupRegistryService
     private const string StartupApprovedRunPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string ValueName = "WinLock";
     private const string ScheduledTaskName = "WinLockGuard";
+    private const string WatchdogTaskName = "WinLockWatchdog";
 
     public bool IsEnabled()
     {
@@ -102,6 +103,84 @@ public sealed class StartupRegistryService
         }
 
         SetEnabled(true, useTaskScheduler);
+    }
+
+    public bool IsWatchdogEnabled()
+    {
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo("schtasks.exe", $"/Query /TN \"{WatchdogTaskName}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (proc is null)
+            {
+                return false;
+            }
+
+            proc.WaitForExit(2500);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public bool SetWatchdogEnabled(bool enabled)
+    {
+        if (!enabled)
+        {
+            try
+            {
+                using var del = Process.Start(new ProcessStartInfo("schtasks.exe", $"/Delete /TN \"{WatchdogTaskName}\" /F")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                del?.WaitForExit(2500);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            // Runs every 1 minute to ensure WinLock stays alive under SingleInstance mutex (--minimized).
+            string args = $"/Create /TN \"{WatchdogTaskName}\" /TR \"\\\"{exePath}\\\" --minimized\" /SC MINUTE /MO 1 /RL LIMITED /F";
+            using var proc = Process.Start(new ProcessStartInfo("schtasks.exe", args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (proc is null)
+            {
+                return false;
+            }
+
+            proc.WaitForExit(3500);
+            return proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool SetRegistryRunEnabled(bool enabled)

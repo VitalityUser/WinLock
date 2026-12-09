@@ -179,6 +179,66 @@ public sealed class InstalledAppDiscoveryService
             }
         }
 
+        // 4b. Inspect ApplicationFrameHost windows to discover hosted UWP / MSIX Microsoft Store apps.
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            try
+            {
+                if (!NativeMethods.IsWindowVisible(hWnd))
+                {
+                    return true;
+                }
+
+                int effectivePid = NativeMethods.TryResolveEffectiveProcessId(hWnd);
+                if (effectivePid <= 0 || effectivePid == selfPid)
+                {
+                    return true;
+                }
+
+                string? rawPath = NativeMethods.TryGetProcessExecutablePath(effectivePid);
+                if (string.IsNullOrWhiteSpace(rawPath))
+                {
+                    return true;
+                }
+
+                string normPath = AppPathNormalizer.NormalizePath(rawPath);
+                string exeName = AppPathNormalizer.ExtractExecutableName(rawPath);
+                if (string.IsNullOrEmpty(exeName) || AppPathNormalizer.IsProtectedSystemProcess(exeName))
+                {
+                    return true;
+                }
+
+                AddPid(runningGuiByKey, normPath, effectivePid);
+                AddPid(runningGuiByKey, $"exe:{exeName}", effectivePid);
+
+                if (!appsById.ContainsKey(normPath))
+                {
+                    string? wTitle = NativeMethods.TryGetWindowTitle(hWnd);
+                    string title = !string.IsNullOrWhiteSpace(wTitle)
+                        ? CleanWindowTitleToAppName(wTitle, exeName)
+                        : Path.GetFileNameWithoutExtension(rawPath);
+
+                    appsById[normPath] = new InstalledAppInfo
+                    {
+                        Id = normPath,
+                        DisplayName = title,
+                        ExecutablePath = rawPath,
+                        ExecutableName = exeName,
+                        Publisher = "Microsoft Store / Running App",
+                        Category = AppCategoryClassifier.Classify(title, exeName),
+                        IconSourcePath = rawPath,
+                        Source = "Store/Running"
+                    };
+                }
+            }
+            catch
+            {
+                // Ignore protected Store host windows
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
         // 5. Ensure all existing locked rules remain visible even if temporarily uninstalled/moved.
         foreach (LockedAppRule rule in existingRules)
         {

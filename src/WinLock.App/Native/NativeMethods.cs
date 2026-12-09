@@ -30,7 +30,9 @@ internal static class NativeMethods
 
     internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     internal const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    internal const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
     internal const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+    internal const int DWMWA_CLOAK = 13;
 
     internal static readonly IntPtr HWND_TOPMOST = new(-1);
     internal const uint SWP_NOACTIVATE = 0x0010;
@@ -124,6 +126,19 @@ internal static class NativeMethods
     internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll")]
     internal static extern IntPtr SetWinEventHook(
         uint eventMin,
         uint eventMax,
@@ -203,6 +218,78 @@ internal static class NativeMethods
         finally
         {
             CloseHandle(handle);
+        }
+    }
+
+    internal static string? TryGetWindowTitle(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        int len = GetWindowTextLength(hWnd);
+        if (len <= 0)
+        {
+            return null;
+        }
+
+        var sb = new System.Text.StringBuilder(len + 2);
+        return GetWindowText(hWnd, sb, sb.Capacity) > 0 ? sb.ToString() : null;
+    }
+
+    internal static int TryResolveEffectiveProcessId(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        GetWindowThreadProcessId(hWnd, out uint topPidU);
+        int topPid = unchecked((int)topPidU);
+        if (topPid <= 0)
+        {
+            return 0;
+        }
+
+        string? topPath = TryGetProcessExecutablePath(topPid);
+        string? topName = topPath is not null ? System.IO.Path.GetFileName(topPath) : null;
+        if (!string.Equals(topName, "ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return topPid;
+        }
+
+        int childPid = topPid;
+        EnumChildWindows(hWnd, (child, _) =>
+        {
+            GetWindowThreadProcessId(child, out uint cPidU);
+            int cPid = unchecked((int)cPidU);
+            if (cPid > 0 && cPid != topPid)
+            {
+                childPid = cPid;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        return childPid;
+    }
+
+    internal static bool SetWindowCloaked(IntPtr hWnd, bool cloaked)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            int val = cloaked ? 1 : 0;
+            return DwmSetWindowAttribute(hWnd, DWMWA_CLOAK, ref val, sizeof(int)) == 0;
+        }
+        catch
+        {
+            return false;
         }
     }
 }

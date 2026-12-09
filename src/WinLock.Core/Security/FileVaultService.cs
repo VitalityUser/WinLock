@@ -21,6 +21,24 @@ public sealed record VaultOperationResult(
     bool Succeeded,
     VaultItemRecord? Item = null,
     string? RestoredPath = null,
+    string? ErrorMessage = null,
+    bool OriginalStillExists = false,
+    string? WarningMessage = null);
+
+public sealed record VaultKeyBackupResult(
+    bool Succeeded,
+    string? BackupPayload = null,
+    string? ErrorMessage = null);
+
+public sealed record VaultPreviewSession(
+    bool Succeeded,
+    string SessionId = "",
+    string ItemId = "",
+    string OriginalName = "",
+    string? TempFilePath = null,
+    byte[]? InMemoryBytes = null,
+    bool IsInlineImage = false,
+    bool IsInlineText = false,
     string? ErrorMessage = null);
 
 /// <summary>
@@ -29,7 +47,10 @@ public sealed record VaultOperationResult(
 public sealed class FileVaultService
 {
     private const int EnvelopeVersion = 1;
+    private const int BackupKdfIterations = 600_000;
+    private const long MaxInlinePreviewBytes = 15L * 1024 * 1024;
     private static readonly byte[] MagicHeader = "WLV1"u8.ToArray();
+    private static readonly byte[] BackupMagicHeader = "WLVK1"u8.ToArray();
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -39,11 +60,13 @@ public sealed class FileVaultService
 
     private readonly string _dataDirectory;
     private readonly string _vaultDir;
+    private readonly string _previewRootDir;
     private readonly string _indexPath;
     private readonly string _keyPath;
     private readonly IDataProtector _protector;
     private readonly IClock _clock;
     private readonly object _sync = new();
+    private readonly Dictionary<string, string> _activePreviewFiles = new(StringComparer.OrdinalIgnoreCase);
 
     public FileVaultService(string dataDirectory, IDataProtector protector, IClock clock)
     {
@@ -55,6 +78,7 @@ public sealed class FileVaultService
         Directory.CreateDirectory(_dataDirectory);
         _vaultDir = Path.Combine(_dataDirectory, "Vault");
         Directory.CreateDirectory(_vaultDir);
+        _previewRootDir = Path.Combine(_vaultDir, ".preview");
         _indexPath = Path.Combine(_dataDirectory, "vault_index.dat");
         _keyPath = Path.Combine(_dataDirectory, "vault_key.dat");
     }
@@ -141,6 +165,9 @@ public sealed class FileVaultService
                 index.Insert(0, item);
                 SaveIndexUnsafe(index);
 
+                bool originalStillExists = false;
+                string? warning = null;
+
                 if (removeOriginal)
                 {
                     try
@@ -154,13 +181,17 @@ public sealed class FileVaultService
                             File.Delete(fullPath);
                         }
                     }
-                    catch
+                    catch (Exception delEx)
                     {
-                        // Encrypted vault copy succeeded even if original deletion was blocked by open handle.
+                        originalStillExists = File.Exists(fullPath) || Directory.Exists(fullPath);
+                        if (originalStillExists)
+                        {
+                            warning = $"Encrypted copy stored in vault, but the original could not be deleted ({delEx.Message}). Close open handles and delete the unencrypted copy.";
+                        }
                     }
                 }
 
-                return new VaultOperationResult(true, Item: item);
+                return new VaultOperationResult(true, Item: item, OriginalStillExists: originalStillExists, WarningMessage: warning);
             }
             catch (Exception ex)
             {
@@ -291,6 +322,313 @@ public sealed class FileVaultService
             }
 
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Exports the 64-byte vault master key encrypted with a user passphrase / Recovery Key
+    /// using PBKDF2-SHA256 (600k iterations) + AES-256-CBC + HMAC-SHA256 ("WLVK1" envelope).
+    /// </summary>
+    public VaultKeyBackupResult ExportMasterKeyBackup(ReadOnlySpan<char> passphrase)
+    {
+        if (passphrase.Length < 6)
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Backup passphrase or Recovery Key must be at least 6 characters.");
+        }
+
+        lock (_sync)
+        {
+            byte[] masterKey = LoadOrCreateMasterKeyUnsafe();
+            byte[] passBytes = Encoding.UTF8.GetBytes(passphrase.ToArray());
+            byte[] salt = RandomNumberGenerator.GetBytes(16);
+            byte[] iv = RandomNumberGenerator.GetBytes(16);
+            byte[] wrapKeys = new byte[64];
+
+            try
+            {
+                Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, wrapKeys, BackupKdfIterations, HashAlgorithmName.SHA256);
+                byte[] wrapAes = wrapKeys[..32];
+                byte[] wrapMac = wrapKeys[32..64];
+
+                byte[] cipherBytes;
+                using (var aes = Aes.Create())
+                {
+                    aes.KeySize = 256;
+                    aes.Mode = CipherMode.CBC;
+                    aes.Padding = PaddingMode.PKCS7;
+                    aes.Key = wrapAes;
+                    aes.IV = iv;
+                    using var enc = aes.CreateEncryptor();
+                    cipherBytes = enc.TransformFinalBlock(masterKey, 0, masterKey.Length);
+                }
+
+                int headerLen = BackupMagicHeader.Length + salt.Length + iv.Length;
+                byte[] envelope = new byte[headerLen + cipherBytes.Length + 32];
+                Buffer.BlockCopy(BackupMagicHeader, 0, envelope, 0, BackupMagicHeader.Length);
+                Buffer.BlockCopy(salt, 0, envelope, BackupMagicHeader.Length, salt.Length);
+                Buffer.BlockCopy(iv, 0, envelope, BackupMagicHeader.Length + salt.Length, iv.Length);
+                Buffer.BlockCopy(cipherBytes, 0, envelope, headerLen, cipherBytes.Length);
+
+                byte[] tag = HMACSHA256.HashData(wrapMac, envelope.AsSpan(0, headerLen + cipherBytes.Length));
+                Buffer.BlockCopy(tag, 0, envelope, headerLen + cipherBytes.Length, 32);
+
+                return new VaultKeyBackupResult(true, Convert.ToBase64String(envelope));
+            }
+            catch (Exception ex)
+            {
+                return new VaultKeyBackupResult(false, ErrorMessage: $"Failed to export vault backup key: {ex.Message}");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(masterKey);
+                CryptographicOperations.ZeroMemory(passBytes);
+                CryptographicOperations.ZeroMemory(wrapKeys);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Restores the vault master key from a portable "WLVK1" backup string protected under CurrentUser DPAPI.
+    /// </summary>
+    public VaultKeyBackupResult ImportMasterKeyBackup(string backupPayload, ReadOnlySpan<char> passphrase)
+    {
+        if (string.IsNullOrWhiteSpace(backupPayload))
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Vault key backup string cannot be empty.");
+        }
+
+        if (passphrase.Length < 6)
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Passphrase or Recovery Key must be at least 6 characters.");
+        }
+
+        byte[] raw;
+        try
+        {
+            raw = Convert.FromBase64String(backupPayload.Trim());
+        }
+        catch (FormatException)
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Vault key backup string is not valid Base64.");
+        }
+
+        int minLen = BackupMagicHeader.Length + 16 + 16 + 16 + 32;
+        if (raw.Length < minLen || !raw.AsSpan(0, BackupMagicHeader.Length).SequenceEqual(BackupMagicHeader))
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Invalid vault key backup header or truncated payload.");
+        }
+
+        byte[] passBytes = Encoding.UTF8.GetBytes(passphrase.ToArray());
+        byte[] wrapKeys = new byte[64];
+        byte[]? decryptedMasterKey = null;
+        byte[]? protectedKey = null;
+        string tempPath = Path.Combine(_dataDirectory, $".vault_key_restore.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            int saltOffset = BackupMagicHeader.Length;
+            int ivOffset = saltOffset + 16;
+            int cipherOffset = ivOffset + 16;
+            int macOffset = raw.Length - 32;
+            int cipherLen = macOffset - cipherOffset;
+
+            ReadOnlySpan<byte> salt = raw.AsSpan(saltOffset, 16);
+            ReadOnlySpan<byte> iv = raw.AsSpan(ivOffset, 16);
+            ReadOnlySpan<byte> storedTag = raw.AsSpan(macOffset, 32);
+
+            Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, wrapKeys, BackupKdfIterations, HashAlgorithmName.SHA256);
+            byte[] wrapAes = wrapKeys[..32];
+            byte[] wrapMac = wrapKeys[32..64];
+
+            byte[] computedTag = HMACSHA256.HashData(wrapMac, raw.AsSpan(0, macOffset));
+            if (!CryptographicOperations.FixedTimeEquals(storedTag, computedTag))
+            {
+                return new VaultKeyBackupResult(false, ErrorMessage: "Incorrect passphrase or tampered vault key backup.");
+            }
+
+            using (var aes = Aes.Create())
+            {
+                aes.KeySize = 256;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = wrapAes;
+                aes.IV = iv.ToArray();
+                using var dec = aes.CreateDecryptor();
+                decryptedMasterKey = dec.TransformFinalBlock(raw, cipherOffset, cipherLen);
+            }
+
+            if (decryptedMasterKey.Length != 64)
+            {
+                return new VaultKeyBackupResult(false, ErrorMessage: "Decrypted vault master key has invalid length.");
+            }
+
+            lock (_sync)
+            {
+                protectedKey = _protector.Protect(decryptedMasterKey);
+                File.WriteAllBytes(tempPath, protectedKey);
+                File.Move(tempPath, _keyPath, overwrite: true);
+            }
+
+            return new VaultKeyBackupResult(true);
+        }
+        catch (CryptographicException)
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: "Incorrect passphrase or corrupted vault key backup.");
+        }
+        catch (Exception ex)
+        {
+            return new VaultKeyBackupResult(false, ErrorMessage: $"Failed to restore vault key: {ex.Message}");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passBytes);
+            CryptographicOperations.ZeroMemory(wrapKeys);
+            if (decryptedMasterKey is not null) CryptographicOperations.ZeroMemory(decryptedMasterKey);
+            if (protectedKey is not null) CryptographicOperations.ZeroMemory(protectedKey);
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Decrypts a vaulted file safely for viewing: small images &amp; text render purely in memory,
+    /// while other files extract to a tracked temporary preview path that can be zero-wiped cleanly.
+    /// </summary>
+    public VaultPreviewSession OpenSafePreview(string itemId, bool preferInMemoryForSmallMedia = true)
+    {
+        if (string.IsNullOrWhiteSpace(itemId))
+        {
+            return new VaultPreviewSession(false, ErrorMessage: "Vault item ID is required.");
+        }
+
+        lock (_sync)
+        {
+            List<VaultItemRecord> index = LoadIndexUnsafe();
+            VaultItemRecord? item = index.FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.OrdinalIgnoreCase));
+            if (item is null)
+            {
+                return new VaultPreviewSession(false, ErrorMessage: "Vault item not found.");
+            }
+
+            if (item.IsFolder)
+            {
+                return new VaultPreviewSession(false, ItemId: item.Id, OriginalName: item.OriginalName,
+                    ErrorMessage: "Safe Preview supports individual files. Use Restore to extract folders.");
+            }
+
+            string vaultFilePath = Path.Combine(_vaultDir, item.VaultFileName);
+            if (!File.Exists(vaultFilePath))
+            {
+                return new VaultPreviewSession(false, ItemId: item.Id, OriginalName: item.OriginalName,
+                    ErrorMessage: "Encrypted vault payload is missing.");
+            }
+
+            byte[] masterKey = LoadOrCreateMasterKeyUnsafe();
+            byte[] aesKey = masterKey[..32];
+            byte[] macKey = masterKey[32..64];
+            string sessionId = Guid.NewGuid().ToString("N");
+            string ext = Path.GetExtension(item.OriginalName).ToLowerInvariant();
+            bool isImg = IsInlineImageExtension(ext);
+            bool isTxt = IsInlineTextExtension(ext);
+
+            try
+            {
+                if (preferInMemoryForSmallMedia && item.OriginalSizeBytes <= MaxInlinePreviewBytes && (isImg || isTxt))
+                {
+                    byte[] bytes = DecryptToBytesWithHmac(vaultFilePath, aesKey, macKey);
+                    return new VaultPreviewSession(
+                        Succeeded: true,
+                        SessionId: sessionId,
+                        ItemId: item.Id,
+                        OriginalName: item.OriginalName,
+                        InMemoryBytes: bytes,
+                        IsInlineImage: isImg,
+                        IsInlineText: isTxt);
+                }
+
+                string sessionDir = Path.Combine(_previewRootDir, sessionId);
+                Directory.CreateDirectory(sessionDir);
+                string safeName = SanitizeFileName(item.OriginalName);
+                string tempFile = Path.Combine(sessionDir, safeName);
+                DecryptFileWithHmac(vaultFilePath, tempFile, aesKey, macKey);
+                _activePreviewFiles[sessionId] = tempFile;
+
+                return new VaultPreviewSession(
+                    Succeeded: true,
+                    SessionId: sessionId,
+                    ItemId: item.Id,
+                    OriginalName: item.OriginalName,
+                    TempFilePath: tempFile,
+                    IsInlineImage: isImg,
+                    IsInlineText: isTxt);
+            }
+            catch (Exception ex) when (ex is CryptographicException or InvalidDataException)
+            {
+                return new VaultPreviewSession(false, ItemId: item.Id, OriginalName: item.OriginalName,
+                    ErrorMessage: "Vault payload failed integrity verification.");
+            }
+            catch (Exception ex)
+            {
+                return new VaultPreviewSession(false, ItemId: item.Id, OriginalName: item.OriginalName,
+                    ErrorMessage: $"Failed to open safe preview: {ex.Message}");
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(masterKey);
+            }
+        }
+    }
+
+    public bool CloseSafePreview(string? sessionId = null)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            CleanupAllPreviews();
+            return true;
+        }
+
+        lock (_sync)
+        {
+            if (!_activePreviewFiles.TryGetValue(sessionId, out string? path))
+            {
+                return false;
+            }
+
+            _activePreviewFiles.Remove(sessionId);
+            SecureWipeAndDeleteFile(path);
+            return true;
+        }
+    }
+
+    public void CleanupAllPreviews()
+    {
+        lock (_sync)
+        {
+            foreach (string path in _activePreviewFiles.Values.ToArray())
+            {
+                SecureWipeAndDeleteFile(path);
+            }
+
+            _activePreviewFiles.Clear();
+
+            if (Directory.Exists(_previewRootDir))
+            {
+                try
+                {
+                    foreach (string file in Directory.EnumerateFiles(_previewRootDir, "*", SearchOption.AllDirectories))
+                    {
+                        SecureWipeAndDeleteFile(file);
+                    }
+
+                    Directory.Delete(_previewRootDir, recursive: true);
+                }
+                catch
+                {
+                    // Best-effort cleanup if viewer process still holds handle
+                }
+            }
         }
     }
 
@@ -536,6 +874,125 @@ public sealed class FileVaultService
                 try { File.Delete(tempOut); } catch { /* ignore */ }
             }
         }
+    }
+
+    private static byte[] DecryptToBytesWithHmac(string vaultFilePath, byte[] aesKey, byte[] macKey)
+    {
+        var fi = new FileInfo(vaultFilePath);
+        long minLength = MagicHeader.Length + 16 + 16 + 32;
+        if (fi.Length < minLength)
+        {
+            throw new InvalidDataException("Vault file is truncated.");
+        }
+
+        long payloadEnd = fi.Length - 32;
+        byte[] storedTag = new byte[32];
+        byte[] iv = new byte[16];
+        byte[] computedTag;
+
+        using (var inFs = new FileStream(vaultFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+        {
+            byte[] header = new byte[4];
+            inFs.ReadExactly(header);
+            if (!header.AsSpan().SequenceEqual(MagicHeader))
+            {
+                throw new InvalidDataException("Invalid vault file header.");
+            }
+
+            inFs.ReadExactly(iv);
+            inFs.Position = 0;
+
+            using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, macKey);
+            byte[] buf = new byte[65536];
+            long remaining = payloadEnd;
+            while (remaining > 0)
+            {
+                int toRead = (int)Math.Min(buf.Length, remaining);
+                int read = inFs.Read(buf, 0, toRead);
+                if (read <= 0) throw new EndOfStreamException();
+                hmac.AppendData(buf.AsSpan(0, read));
+                remaining -= read;
+            }
+
+            inFs.ReadExactly(storedTag);
+            computedTag = hmac.GetHashAndReset();
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(storedTag, computedTag))
+        {
+            throw new CryptographicException("Vault payload HMAC verification failed.");
+        }
+
+        using var cipherFs = new FileStream(vaultFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+        cipherFs.Position = MagicHeader.Length + 16;
+        long cipherBytesRemaining = payloadEnd - (MagicHeader.Length + 16);
+
+        using var aes = Aes.Create();
+        aes.KeySize = 256;
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = aesKey;
+        aes.IV = iv;
+
+        using var decryptor = aes.CreateDecryptor();
+        using var limited = new BoundedReadStream(cipherFs, cipherBytesRemaining);
+        using var cryptoStream = new CryptoStream(limited, decryptor, CryptoStreamMode.Read);
+        using var outMs = new MemoryStream();
+        cryptoStream.CopyTo(outMs, 65536);
+        return outMs.ToArray();
+    }
+
+    private static void SecureWipeAndDeleteFile(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            long len = new FileInfo(filePath).Length;
+            if (len > 0)
+            {
+                byte[] zeros = new byte[(int)Math.Min(len, 65536)];
+                using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Write, FileShare.None);
+                long remaining = len;
+                while (remaining > 0)
+                {
+                    int chunk = (int)Math.Min(zeros.Length, remaining);
+                    fs.Write(zeros, 0, chunk);
+                    remaining -= chunk;
+                }
+                fs.Flush(flushToDisk: true);
+            }
+
+            File.Delete(filePath);
+            string? parent = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(parent) &&
+                Directory.Exists(parent) &&
+                !Directory.EnumerateFileSystemEntries(parent).Any())
+            {
+                Directory.Delete(parent, recursive: false);
+            }
+        }
+        catch
+        {
+            // Ignore wipe errors if locked by external process
+        }
+    }
+
+    private static bool IsInlineImageExtension(string ext) => ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or ".ico";
+
+    private static bool IsInlineTextExtension(string ext) => ext is ".txt" or ".md" or ".json" or ".xml" or ".csv" or ".log" or ".ini" or ".yaml" or ".yml" or ".cs" or ".py" or ".html" or ".css" or ".js" or ".ts";
+
+    private static string SanitizeFileName(string name)
+    {
+        string leaf = Path.GetFileName(string.IsNullOrWhiteSpace(name) ? "preview.bin" : name.Trim());
+        foreach (char invalid in Path.GetInvalidFileNameChars())
+        {
+            leaf = leaf.Replace(invalid, '_');
+        }
+        return string.IsNullOrWhiteSpace(leaf) ? "preview.bin" : leaf;
     }
 
     private bool IsProtectedRootOrSelf(string fullPath)

@@ -1,0 +1,29 @@
+# Created for Windows Package Manager (winget) submission — replace InstallerSha256 from release SHA256SUMS.txt
+PackageIdentifier: VitalityUser.WinLock
+PackageVersion: 2.0.0
+PackageLocale: en-US
+Publisher: VitalityUser
+PublisherUrl: https://github.com/VitalityUser
+PublisherSupportUrl: https://github.com/VitalityUser/WinLock/issues
+PackageName: WinLock
+PackageUrl: https://vitalityuser.github.io/WinLock/
+License: MIT
+LicenseUrl: https://github.com/VitalityUser/WinLock
+ShortDescription: Free Windows 11/10 App Locker, AES-256 Privacy Vault & Hybrid Screen Lock.
+Description: Lock installed desktop and Store apps, filter browser tabs by window-title keyword, switch Guest/Work Focus privacy profiles, encrypt sensitive files/folders with AES-256 + HMAC-SHA256, and capture intruder alerts with Argon2id + Windows Hello + DPAPI security.
+Tags:
+  - app-locker
+  - file-vault
+  - encryption
+  - windows-hello
+  - privacy
+  - security
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    InstallerUrl: https://github.com/VitalityUser/WinLock/releases/download/v2.0.0/WinLock.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+    Commands:
+      - WinLock
+ManifestType: singleton
+ManifestVersion: 1.6.0

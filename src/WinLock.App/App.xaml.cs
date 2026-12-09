@@ -26,6 +26,7 @@ public partial class App : System.Windows.Application
     private GlobalHotkeyService? _hotkeyService;
     private TrayIconService? _trayService;
     private StartupRegistryService? _startupService;
+    private SingleInstanceIpcService? _ipcService;
     private MainWindow? _mainWindow;
     private bool _isVerifyingSettingsAccess;
     private bool _isVerifyingExit;
@@ -51,11 +52,14 @@ public partial class App : System.Windows.Application
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            System.Windows.MessageBox.Show(
-                "WinLock is already running in the system tray.",
-                "WinLock",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            if (!SingleInstanceIpcService.TrySignalExistingInstance())
+            {
+                System.Windows.MessageBox.Show(
+                    "WinLock is already running in the system tray.",
+                    "WinLock",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
             Shutdown(0);
             return;
         }
@@ -91,10 +95,12 @@ public partial class App : System.Windows.Application
         _keyboardInterceptor = new KeyboardInterceptor();
         _lockScreenManager = new LockScreenManager(_coordinator, _keyboardInterceptor);
         _discoveryService = new InstalledAppDiscoveryService();
-        _appGuardService = new AppGuardService(_coordinator, _discoveryService, _lockScreenManager);
+        _appGuardService = new AppGuardService(_coordinator, _discoveryService, _lockScreenManager, _fileVaultService);
         _hotkeyService = new GlobalHotkeyService();
         _trayService = new TrayIconService();
         _startupService = new StartupRegistryService();
+        _ipcService = new SingleInstanceIpcService();
+        _ipcService.StartListening(() => Dispatcher.BeginInvoke(new Action(async () => await OpenMainWindowAsync())));
 
         _mainWindow = new MainWindow(
             _coordinator,
@@ -140,11 +146,13 @@ public partial class App : System.Windows.Application
         _trayService.RelockAllRequested += (_, _) =>
         {
             int count = _coordinator.RelockAllApps("System tray Re-lock All");
+            _fileVaultService?.CleanupAllPreviews();
             _trayService.ShowNotification(
                 "WinLock Privacy Guard",
                 count > 0 ? $"Re-locked {count} active app session(s)." : "All protected apps are already locked.");
             _appGuardService?.EnforceNow();
         };
+        _trayService.ProfileChangeRequested += async (_, profile) => await SwitchProfileFromTrayAsync(profile);
         _trayService.OpenSettingsRequested += async (_, _) => await OpenMainWindowAsync();
         _trayService.ExitRequested += async (_, _) => await RequestExitAsync();
 
@@ -152,7 +160,12 @@ public partial class App : System.Windows.Application
         _trayService.UpdateAppGuardSummary(_coordinator.GetAppLockRules().Rules.Count(r => r.IsLocked));
 
         AppSettings settings = _coordinator.GetSettings();
+        _trayService.UpdateActiveProfile(settings.ActiveProfile);
         _startupService.SyncIfEnabled(settings.StartWithWindows, settings.UseTaskSchedulerStartup);
+        if (settings.EnableWatchdogTask)
+        {
+            _startupService.SetWatchdogEnabled(true);
+        }
         HotkeyRegistrationStatus hotkeyStatus = _hotkeyService.ApplyBindings(
             settings.LockHotkey,
             settings.NativeLockHotkey,
@@ -197,10 +210,52 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        _fileVaultService?.CleanupAllPreviews();
         LockActionResult result = await _lockScreenManager.LockAsync(overrideMode);
         if (!result.NativeLockTriggered && !result.ShowCustomOverlay && result.ErrorMessage is not null)
         {
             _trayService.ShowNotification("Unable to Lock", result.ErrorMessage, isError: true);
+        }
+    }
+
+    private async Task SwitchProfileFromTrayAsync(LockProfilePreset targetProfile)
+    {
+        if (_coordinator is null || _trayService is null)
+        {
+            return;
+        }
+
+        AppSettings current = _coordinator.GetSettings();
+        if (current.ActiveProfile == targetProfile)
+        {
+            return;
+        }
+
+        // Moving back to a less strict profile requires authentication if enabled.
+        if (targetProfile == LockProfilePreset.Standard && current.RequireAuthForAppChanges)
+        {
+            bool hasAuth = _coordinator.HasValidCustomCredential() ||
+                           await _coordinator.CheckWindowsHelloAvailabilityAsync() == WindowsHelloAvailability.Available;
+            if (hasAuth)
+            {
+                var dialog = new VerifyAuthDialog(
+                    _coordinator,
+                    "Switch to Standard Profile",
+                    "Verify your identity before disabling Guest Mode / Work Focus auto-locks.");
+                if (dialog.ShowDialog() != true)
+                {
+                    return;
+                }
+            }
+        }
+
+        _coordinator.SetActiveProfile(targetProfile);
+        _trayService.UpdateActiveProfile(targetProfile);
+        _trayService.ShowNotification("WinLock Profile Active", $"Switched privacy profile to {targetProfile}.");
+        _appGuardService?.EnforceNow();
+        if (_mainWindow is not null && _mainWindow.IsVisible)
+        {
+            await _mainWindow.RefreshAllAsync();
         }
     }
 
@@ -300,6 +355,12 @@ public partial class App : System.Windows.Application
             }
         }
 
+        if (settings.EnableWatchdogTask)
+        {
+            _startupService?.SetWatchdogEnabled(false);
+        }
+
+        _fileVaultService?.CleanupAllPreviews();
         _coordinator.LogLifecycleEvent(AuditEventType.AppExited, settings.LockMode.ToString(), "WinLock exited cleanly.");
         _mainWindow?.PrepareForShutdown();
         _mainWindow?.Close();
@@ -315,6 +376,10 @@ public partial class App : System.Windows.Application
 
     private void CleanupResources()
     {
+        _fileVaultService?.CleanupAllPreviews();
+        _ipcService?.Dispose();
+        _ipcService = null;
+
         _appGuardService?.Dispose();
         _appGuardService = null;
 

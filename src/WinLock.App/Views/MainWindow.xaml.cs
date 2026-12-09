@@ -104,6 +104,8 @@ public partial class MainWindow : Window
     private readonly FileVaultService _fileVaultService;
 
     private IReadOnlyList<DiscoveredAppSnapshot> _discoveredApps = Array.Empty<DiscoveredAppSnapshot>();
+    private readonly GitHubUpdateChecker _updateChecker = new();
+    private VaultPreviewSession? _activeVaultPreview;
     private bool _allowClose;
     private bool _shownMinimizeHint;
     private bool _isScanningApps;
@@ -160,10 +162,12 @@ public partial class MainWindow : Window
     public void PrepareForShutdown()
     {
         _allowClose = true;
+        CloseAndClearVaultPreview();
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        CloseAndClearVaultPreview();
         if (!_allowClose)
         {
             e.Cancel = true;
@@ -229,7 +233,12 @@ public partial class MainWindow : Window
         RequireAuthAppChangesCheck.IsChecked = settings.RequireAuthForAppChanges;
         RelockOnScreenLockCheck.IsChecked = settings.RelockAppsOnScreenLock;
         ProtectAdminToolsCheck.IsChecked = settings.ProtectSystemAdminTools;
+        ProtectCommandShellsCheck.IsChecked = settings.ProtectCommandShells;
+        CloakLockedWindowsCheck.IsChecked = settings.CloakLockedWindows;
+        EnableWatchdogCheck.IsChecked = settings.EnableWatchdogTask;
         IdleLockScreenCheck.IsChecked = settings.IdleLockScreen;
+        UpdateProfileButtonsVisual(settings.ActiveProfile);
+        _trayService.UpdateActiveProfile(settings.ActiveProfile);
         CaptureIntruderAlertsCheck.IsChecked = settings.CaptureIntruderAlerts;
         CaptureIntruderPhotoCheck.IsChecked = settings.CaptureIntruderPhoto;
         RequireAuthExitCheck.IsChecked = settings.RequireAuthToExit;
@@ -337,6 +346,12 @@ public partial class MainWindow : Window
             string subtitle = !string.IsNullOrWhiteSpace(snap.Info.Publisher)
                 ? $"{snap.Info.ExecutableName} · {snap.Info.Publisher}"
                 : snap.Info.ExecutablePath;
+            if (!string.IsNullOrWhiteSpace(rule?.WindowTitleKeywords))
+            {
+                subtitle = string.IsNullOrEmpty(snap.Info.ExecutableName)
+                    ? $"Title Keywords: {rule.WindowTitleKeywords}"
+                    : $"{snap.Info.ExecutableName} · Keywords: {rule.WindowTitleKeywords}";
+            }
 
             string monogram = string.IsNullOrWhiteSpace(snap.Info.DisplayName)
                 ? "A"
@@ -344,6 +359,11 @@ public partial class MainWindow : Window
 
             bool hasSchedule = isLocked && rule is not null && rule.ScheduleEnabled;
             string schedLabel = hasSchedule ? AppScheduleEvaluator.FormatScheduleSummary(rule!) : string.Empty;
+            if (isLocked && !string.IsNullOrWhiteSpace(rule?.WindowTitleKeywords))
+            {
+                schedLabel = string.IsNullOrEmpty(schedLabel) ? "Title Filter" : $"{schedLabel} · Title Filter";
+                hasSchedule = true;
+            }
 
             viewModels.Add(new AppRowViewModel(
                 snap.Info,
@@ -649,7 +669,8 @@ public partial class MainWindow : Window
             scheduleEnabled: existing?.ScheduleEnabled,
             scheduleStartTime: existing?.ScheduleStartTime,
             scheduleEndTime: existing?.ScheduleEndTime,
-            scheduleDaysMask: existing?.ScheduleDaysMask);
+            scheduleDaysMask: existing?.ScheduleDaysMask,
+            windowTitleKeywords: existing?.WindowTitleKeywords);
         SetFooter($"{row.DisplayName} guard mode set to {next}.");
         RefreshDashboardMetricsAndLists();
     }
@@ -694,7 +715,8 @@ public partial class MainWindow : Window
             scheduleEnabled: editor.ScheduleEnabled,
             scheduleStartTime: editor.ScheduleStartTime,
             scheduleEndTime: editor.ScheduleEndTime,
-            scheduleDaysMask: editor.ScheduleDaysMask);
+            scheduleDaysMask: editor.ScheduleDaysMask,
+            windowTitleKeywords: editor.WindowTitleKeywords);
 
         if (!result.Succeeded)
         {
@@ -786,6 +808,99 @@ public partial class MainWindow : Window
         await ScanInstalledAppsAsync();
         RefreshAuditLog(verifyChain: true);
         _appGuardService.EnforceNow();
+    }
+
+    private async void AddTitleRuleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        (bool confirmed, string name, string keywords) = ShowTwoFieldGlassModal(
+            "Lock Website or Window Title",
+            "Lock specific browser tabs or windows containing keywords (works without any browser extension).",
+            "Rule Display Name (e.g. WhatsApp Web):",
+            "WhatsApp Web",
+            "Title / Website Keywords (comma-separated):",
+            "WhatsApp, web.whatsapp.com",
+            "Lock Keywords");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        AppLockMutationResult result = _coordinator.SetTitleKeywordRule(
+            name,
+            keywords,
+            GetSelectedDefaultGuardAction(),
+            _coordinator.GetSettings().DefaultAppUnlockMinutes);
+
+        if (!result.Succeeded)
+        {
+            SetFooter(result.ErrorMessage ?? "Could not add title rule.", isError: true);
+            System.Windows.MessageBox.Show(this, result.ErrorMessage ?? "Could not add title rule.", "WinLock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        SetFooter($"Locked keyword rule '{result.Rule!.DisplayName}' ({result.Rule.WindowTitleKeywords}).");
+        await ScanInstalledAppsAsync();
+        RefreshAuditLog(verifyChain: true);
+        _appGuardService.EnforceNow();
+    }
+
+    private async void ProfilePresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn ||
+            !Enum.TryParse<LockProfilePreset>(btn.Tag?.ToString(), out LockProfilePreset target))
+        {
+            return;
+        }
+
+        AppSettings current = _coordinator.GetSettings();
+        if (current.ActiveProfile == target)
+        {
+            return;
+        }
+
+        if (target != LockProfilePreset.Standard && !await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        if (target == LockProfilePreset.Standard && !await VerifyMasterAuthIfRequiredAsync(
+            "Switch to Standard Profile",
+            "Verify your identity before returning to Standard mode and disabling profile auto-locks."))
+        {
+            return;
+        }
+
+        _coordinator.SetActiveProfile(target);
+        UpdateProfileButtonsVisual(target);
+        _trayService.UpdateActiveProfile(target);
+        SetFooter($"Privacy profile switched to {target}.");
+        RefreshDashboardMetricsAndLists();
+        RefreshAuditLog(verifyChain: true);
+        _appGuardService.EnforceNow();
+    }
+
+    private void UpdateProfileButtonsVisual(LockProfilePreset active)
+    {
+        ApplyProfileButtonStyle(ProfileStandardBtn, active == LockProfilePreset.Standard);
+        ApplyProfileButtonStyle(ProfileGuestBtn, active == LockProfilePreset.GuestMode);
+        ApplyProfileButtonStyle(ProfileFocusBtn, active == LockProfilePreset.WorkFocus);
+    }
+
+    private static void ApplyProfileButtonStyle(System.Windows.Controls.Button btn, bool isActive)
+    {
+        if (btn is null) return;
+        btn.Background = new SolidColorBrush(isActive
+            ? System.Windows.Media.Color.FromArgb(255, 10, 132, 255)
+            : System.Windows.Media.Color.FromArgb(36, 255, 255, 255));
+        btn.BorderBrush = new SolidColorBrush(isActive
+            ? System.Windows.Media.Color.FromArgb(140, 255, 255, 255)
+            : System.Windows.Media.Color.FromArgb(54, 255, 255, 255));
     }
 
     private void RelockAllButton_Click(object sender, RoutedEventArgs e)
@@ -1161,6 +1276,9 @@ public partial class MainWindow : Window
         bool startWithWindows = StartWithWindowsCheck.IsChecked == true;
         bool useTaskScheduler = UseTaskSchedulerCheck.IsChecked == true;
         bool protectAdminTools = ProtectAdminToolsCheck.IsChecked == true;
+        bool protectCommandShells = ProtectCommandShellsCheck.IsChecked == true;
+        bool cloakLockedWindows = CloakLockedWindowsCheck.IsChecked == true;
+        bool enableWatchdog = EnableWatchdogCheck.IsChecked == true;
 
         if (current.StartWithWindows && !startWithWindows && !await VerifyMasterAuthIfRequiredAsync(
             "Disable Auto-Start on Boot",
@@ -1170,11 +1288,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (current.ProtectSystemAdminTools && !protectAdminTools && !await VerifyMasterAuthIfRequiredAsync(
-            "Disable Anti-Tamper Admin Tools Guard",
-            "Verify your identity before removing protection from Task Manager & Registry Editor."))
+        if ((current.ProtectSystemAdminTools && !protectAdminTools) ||
+            (current.ProtectCommandShells && !protectCommandShells))
         {
-            ProtectAdminToolsCheck.IsChecked = true;
+            if (!await VerifyMasterAuthIfRequiredAsync(
+                "Disable Anti-Tamper Protection",
+                "Verify your identity before removing protection from system admin tools or shells."))
+            {
+                ProtectAdminToolsCheck.IsChecked = current.ProtectSystemAdminTools;
+                ProtectCommandShellsCheck.IsChecked = current.ProtectCommandShells;
+                return;
+            }
+        }
+
+        if (current.EnableWatchdogTask && !enableWatchdog && !await VerifyMasterAuthIfRequiredAsync(
+            "Disable WinLock Watchdog",
+            "Verify your identity before disabling watchdog auto-restart protection."))
+        {
+            EnableWatchdogCheck.IsChecked = true;
             return;
         }
 
@@ -1185,6 +1316,9 @@ public partial class MainWindow : Window
             RequireAuthForAppChanges = RequireAuthAppChangesCheck.IsChecked == true,
             RelockAppsOnScreenLock = RelockOnScreenLockCheck.IsChecked == true,
             ProtectSystemAdminTools = protectAdminTools,
+            ProtectCommandShells = protectCommandShells,
+            CloakLockedWindows = cloakLockedWindows,
+            EnableWatchdogTask = enableWatchdog,
             IdleRelockMinutes = idleMinutes,
             IdleLockScreen = IdleLockScreenCheck.IsChecked == true,
             CaptureIntruderAlerts = CaptureIntruderAlertsCheck.IsChecked == true,
@@ -1212,12 +1346,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (current.ProtectSystemAdminTools != protectAdminTools)
+        if (current.ProtectSystemAdminTools != protectAdminTools || current.ProtectCommandShells != protectCommandShells)
         {
             _coordinator.LogLifecycleEvent(
                 AuditEventType.AdminToolsGuardToggled,
                 "AntiTamper",
-                $"ProtectSystemAdminTools set to {protectAdminTools}.");
+                $"ProtectAdminTools={protectAdminTools}, ProtectCommandShells={protectCommandShells}.");
+        }
+
+        if (current.EnableWatchdogTask != enableWatchdog)
+        {
+            _startupService.SetWatchdogEnabled(enableWatchdog);
+            _coordinator.LogLifecycleEvent(
+                AuditEventType.WatchdogToggled,
+                "AntiTamper",
+                $"EnableWatchdogTask set to {enableWatchdog}.");
         }
 
         bool regOk = _startupService.SetEnabled(startWithWindows, useTaskScheduler);
@@ -1225,6 +1368,50 @@ public partial class MainWindow : Window
             ? "Security & App Privacy Guard settings saved."
             : "Settings saved (failed to update Windows startup registration).");
         _ = RefreshAllAsync();
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateStatusText.Visibility = Visibility.Visible;
+        UpdateStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253));
+        UpdateStatusText.Text = "Checking GitHub Releases for latest WinLock version...";
+
+        try
+        {
+            UpdateCheckResult res = await _updateChecker.CheckForUpdateAsync("2.0.0");
+            if (!res.Succeeded)
+            {
+                UpdateStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 224, 71));
+                UpdateStatusText.Text = res.ErrorMessage ?? "Could not check for updates.";
+                return;
+            }
+
+            if (res.UpdateAvailable)
+            {
+                UpdateStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172));
+                UpdateStatusText.Text = $"New release v{res.LatestVersion} is available (SHA256SUMS {(res.Sha256AssetUrl is not null ? "included" : "on release page")}).";
+                if (System.Windows.MessageBox.Show(
+                    this,
+                    $"WinLock v{res.LatestVersion} is available! Open the GitHub Release page to download and verify SHA256SUMS.txt?",
+                    "WinLock Update Available",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information) == MessageBoxResult.Yes &&
+                    !string.IsNullOrWhiteSpace(res.ReleaseUrl))
+                {
+                    Process.Start(new ProcessStartInfo(res.ReleaseUrl) { UseShellExecute = true });
+                }
+            }
+            else
+            {
+                UpdateStatusText.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172));
+                UpdateStatusText.Text = $"You are up to date (current v{res.CurrentVersion}, latest GitHub release v{res.LatestVersion}).";
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
     }
 
     private void SaveHotkeysButton_Click(object sender, RoutedEventArgs e)
@@ -1403,7 +1590,15 @@ public partial class MainWindow : Window
         }
 
         _coordinator.LogLifecycleEvent(AuditEventType.VaultItemLocked, "FileVault", $"Encrypted file into vault: {res.Item!.OriginalName}");
-        SetFooter($"Locked {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        if (res.OriginalStillExists && !string.IsNullOrWhiteSpace(res.WarningMessage))
+        {
+            SetFooter(res.WarningMessage, isError: true);
+            System.Windows.MessageBox.Show(this, res.WarningMessage, "WinLock Vault Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        else
+        {
+            SetFooter($"Locked {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        }
         RefreshVaultAndIntruders();
         RefreshAuditLog(verifyChain: true);
     }
@@ -1435,9 +1630,315 @@ public partial class MainWindow : Window
         }
 
         _coordinator.LogLifecycleEvent(AuditEventType.VaultItemLocked, "FileVault", $"Encrypted folder into vault: {res.Item!.OriginalName}");
-        SetFooter($"Locked folder {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        if (res.OriginalStillExists && !string.IsNullOrWhiteSpace(res.WarningMessage))
+        {
+            SetFooter(res.WarningMessage, isError: true);
+            System.Windows.MessageBox.Show(this, res.WarningMessage, "WinLock Vault Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        else
+        {
+            SetFooter($"Locked folder {res.Item.OriginalName} into AES-256 Privacy Vault.");
+        }
         RefreshVaultAndIntruders();
         RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultBackupKeyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            "Backup Vault Master Key",
+            "Verify your identity before exporting an encrypted portable copy of your vault master key."))
+        {
+            return;
+        }
+
+        (bool confirmed, string pass1, string pass2) = ShowTwoFieldGlassModal(
+            "Export Portable Vault Master Key",
+            "Protect your AES-256 vault key with a strong passphrase or your 24-character Recovery Key so you can restore files after reinstalling Windows.",
+            "Backup Passphrase / Recovery Key (min 6 chars):",
+            "",
+            "Confirm Passphrase:",
+            "",
+            "Export Key",
+            maskSecondAsPassword: true);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        if (!string.Equals(pass1, pass2, StringComparison.Ordinal))
+        {
+            SetFooter("Vault backup passphrases do not match.", isError: true);
+            System.Windows.MessageBox.Show(this, "Passphrases do not match.", "Vault Backup", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        VaultKeyBackupResult res = _fileVaultService.ExportMasterKeyBackup(pass1.AsSpan());
+        if (!res.Succeeded || string.IsNullOrWhiteSpace(res.BackupPayload))
+        {
+            SetFooter(res.ErrorMessage ?? "Failed to export vault key.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Failed to export vault key.", "Vault Backup", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultKeyBackedUp, "FileVault", "Exported PBKDF2 + AES-256 portable vault key backup.");
+        System.Windows.Clipboard.SetText(res.BackupPayload);
+        SetFooter("Vault backup key exported and copied to clipboard.");
+        System.Windows.MessageBox.Show(
+            this,
+            "Your encrypted portable Vault Master Key (WLVK1) has been copied to your clipboard. Paste it into a password manager or offline note alongside the passphrase:\n\n" + res.BackupPayload,
+            "Vault Master Key Backup",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultRestoreKeyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await EnsureAuthConfiguredAsync())
+        {
+            return;
+        }
+
+        (bool confirmed, string payload, string passphrase) = ShowTwoFieldGlassModal(
+            "Restore Portable Vault Master Key",
+            "Paste your exported WLVK1 vault key backup string and enter the passphrase used to protect it.",
+            "Exported WLVK1 Backup String:",
+            "",
+            "Backup Passphrase / Recovery Key:",
+            "",
+            "Restore Key",
+            maskSecondAsPassword: true);
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        VaultKeyBackupResult res = _fileVaultService.ImportMasterKeyBackup(payload, passphrase.AsSpan());
+        if (!res.Succeeded)
+        {
+            SetFooter(res.ErrorMessage ?? "Could not restore vault key.", isError: true);
+            System.Windows.MessageBox.Show(this, res.ErrorMessage ?? "Could not restore vault key.", "Vault Restore", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultKeyRestored, "FileVault", "Restored vault master key from portable WLVK1 backup.");
+        SetFooter("Vault master key restored under CurrentUser DPAPI.");
+        RefreshVaultAndIntruders();
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private async void VaultViewItemButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn || btn.Tag is not VaultRowViewModel row)
+        {
+            return;
+        }
+
+        if (!await VerifyMasterAuthIfRequiredAsync(
+            $"Safe Preview: {row.OriginalName}",
+            "Verify your identity to safely preview this vaulted file."))
+        {
+            return;
+        }
+
+        CloseAndClearVaultPreview();
+
+        VaultPreviewSession session = _fileVaultService.OpenSafePreview(row.Record.Id);
+        if (!session.Succeeded)
+        {
+            SetFooter(session.ErrorMessage ?? "Unable to preview vault item.", isError: true);
+            System.Windows.MessageBox.Show(this, session.ErrorMessage ?? "Unable to preview item.", "Safe Preview", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _activeVaultPreview = session;
+        _coordinator.LogLifecycleEvent(AuditEventType.VaultItemPreviewed, "FileVault", $"Opened safe preview: {session.OriginalName}");
+
+        VaultPreviewTitleText.Text = $"Safe Preview: {session.OriginalName}";
+        VaultPreviewImage.Visibility = Visibility.Collapsed;
+        VaultPreviewTextBox.Visibility = Visibility.Collapsed;
+        VaultPreviewPathHintText.Visibility = Visibility.Collapsed;
+        VaultOpenExternalPreviewBtn.Visibility = Visibility.Collapsed;
+
+        if (session.IsInlineImage && session.InMemoryBytes is not null)
+        {
+            using var ms = new MemoryStream(session.InMemoryBytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.StreamSource = ms;
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.EndInit();
+            bmp.Freeze();
+            VaultPreviewImage.Source = bmp;
+            VaultPreviewImage.Visibility = Visibility.Visible;
+            SetFooter($"Viewing {session.OriginalName} strictly in memory (zero plaintext on disk).");
+        }
+        else if (session.IsInlineText && session.InMemoryBytes is not null)
+        {
+            VaultPreviewTextBox.Text = System.Text.Encoding.UTF8.GetString(session.InMemoryBytes);
+            VaultPreviewTextBox.Visibility = Visibility.Visible;
+            SetFooter($"Viewing {session.OriginalName} strictly in memory (zero plaintext on disk).");
+        }
+        else if (!string.IsNullOrWhiteSpace(session.TempFilePath))
+        {
+            VaultOpenExternalPreviewBtn.Visibility = Visibility.Visible;
+            VaultPreviewPathHintText.Text = $"Temporary decrypted copy staged safely inside WinLock protected folder. Click 'Open App' to view, then click 'Close & Wipe' when done to overwrite with zeros.";
+            VaultPreviewPathHintText.Visibility = Visibility.Visible;
+            SetFooter($"Safe temporary preview staged for {session.OriginalName}. Close & Wipe when finished.");
+        }
+
+        VaultPreviewBorder.Visibility = Visibility.Visible;
+        RefreshAuditLog(verifyChain: true);
+    }
+
+    private void VaultOpenExternalPreviewBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeVaultPreview is null || string.IsNullOrWhiteSpace(_activeVaultPreview.TempFilePath))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(_activeVaultPreview.TempFilePath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetFooter($"Could not open external viewer: {ex.Message}", isError: true);
+        }
+    }
+
+    private void VaultClosePreviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAndClearVaultPreview();
+        SetFooter("Safe preview closed and temporary data zero-wiped.");
+    }
+
+    private void CloseAndClearVaultPreview()
+    {
+        if (_activeVaultPreview is not null)
+        {
+            _fileVaultService.CloseSafePreview(_activeVaultPreview.SessionId);
+            _activeVaultPreview = null;
+        }
+
+        if (VaultPreviewImage is not null) VaultPreviewImage.Source = null;
+        if (VaultPreviewTextBox is not null) VaultPreviewTextBox.Text = string.Empty;
+        if (VaultPreviewBorder is not null) VaultPreviewBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private (bool Confirmed, string Field1, string Field2) ShowTwoFieldGlassModal(
+        string title,
+        string description,
+        string label1,
+        string default1,
+        string label2,
+        string default2,
+        string confirmLabel,
+        bool maskSecondAsPassword = false)
+    {
+        var modal = new Window
+        {
+            Title = title,
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            ResizeMode = ResizeMode.NoResize,
+            Owner = this
+        };
+
+        var rootBorder = new Border
+        {
+            Margin = new Thickness(12),
+            CornerRadius = new CornerRadius(22),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(242, 34, 36, 42)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(72, 255, 255, 255)),
+            BorderThickness = new Thickness(1.2),
+            Padding = new Thickness(22)
+        };
+
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White, Margin = new Thickness(0, 0, 0, 6) });
+        stack.Children.Add(new TextBlock { Text = description, FontSize = 11.5, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(156, 163, 175)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) });
+
+        stack.Children.Add(new TextBlock { Text = label1, FontSize = 12, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)), Margin = new Thickness(0, 0, 0, 4) });
+        var tb1 = new System.Windows.Controls.TextBox
+        {
+            Text = default1,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(36, 255, 255, 255)),
+            Foreground = System.Windows.Media.Brushes.White,
+            CaretBrush = System.Windows.Media.Brushes.White,
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        stack.Children.Add(tb1);
+
+        stack.Children.Add(new TextBlock { Text = label2, FontSize = 12, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)), Margin = new Thickness(0, 0, 0, 4) });
+        System.Windows.Controls.TextBox? tb2 = null;
+        PasswordBox? pb2 = null;
+        if (maskSecondAsPassword)
+        {
+            pb2 = new PasswordBox
+            {
+                Password = default2,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(36, 255, 255, 255)),
+                Foreground = System.Windows.Media.Brushes.White,
+                CaretBrush = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 0, 0, 16)
+            };
+            stack.Children.Add(pb2);
+        }
+        else
+        {
+            tb2 = new System.Windows.Controls.TextBox
+            {
+                Text = default2,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(36, 255, 255, 255)),
+                Foreground = System.Windows.Media.Brushes.White,
+                CaretBrush = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(64, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 0, 0, 16)
+            };
+            stack.Children.Add(tb2);
+        }
+
+        var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var cancelBtn = new System.Windows.Controls.Button { Content = "Cancel", Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+        var okBtn = new System.Windows.Controls.Button
+        {
+            Content = confirmLabel,
+            Padding = new Thickness(16, 7, 16, 7),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 132, 255)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(0),
+            IsDefault = true
+        };
+        cancelBtn.Click += (_, _) => { modal.DialogResult = false; modal.Close(); };
+        okBtn.Click += (_, _) => { modal.DialogResult = true; modal.Close(); };
+
+        btnRow.Children.Add(cancelBtn);
+        btnRow.Children.Add(okBtn);
+        stack.Children.Add(btnRow);
+        rootBorder.Child = stack;
+        modal.Content = rootBorder;
+
+        tb1.Focus();
+        bool ok = modal.ShowDialog() == true;
+        string val2 = maskSecondAsPassword ? (pb2?.Password ?? string.Empty) : (tb2?.Text ?? string.Empty);
+        return (ok, tb1.Text, val2);
     }
 
     private async void VaultRestoreButton_Click(object sender, RoutedEventArgs e)

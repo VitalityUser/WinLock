@@ -15,6 +15,7 @@ public partial class AppRuleEditorWindow : Window
     public string ScheduleStartTime { get; private set; } = "09:00";
     public string ScheduleEndTime { get; private set; } = "17:00";
     public int ScheduleDaysMask { get; private set; } = AppScheduleEvaluator.AllDaysMask;
+    public string WindowTitleKeywords { get; private set; } = string.Empty;
 
     public AppRuleEditorWindow(
         InstalledAppInfo app,
@@ -39,6 +40,7 @@ public partial class AppRuleEditorWindow : Window
 
         GraceMinutesBox.Text = (existingRule?.UnlockGraceMinutes ?? 0).ToString();
         RelockOnExitCheck.IsChecked = existingRule?.RelockOnExit ?? true;
+        WindowTitleKeywordsBox.Text = existingRule?.WindowTitleKeywords ?? string.Empty;
 
         bool schedEnabled = existingRule?.ScheduleEnabled ?? false;
         ScheduleEnabledCheck.IsChecked = schedEnabled;
@@ -114,6 +116,7 @@ public partial class AppRuleEditorWindow : Window
         ScheduleStartTime = start;
         ScheduleEndTime = end;
         ScheduleDaysMask = mask;
+        WindowTitleKeywords = WindowTitleKeywordsBox.Text.Trim();
 
         DialogResult = true;
         Close();

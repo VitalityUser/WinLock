@@ -59,6 +59,7 @@ public sealed record LockedAppRule
     public string ScheduleStartTime { get; init; } = "09:00";
     public string ScheduleEndTime { get; init; } = "17:00";
     public int ScheduleDaysMask { get; init; } = 127;
+    public string WindowTitleKeywords { get; init; } = string.Empty;
     public DateTimeOffset AddedUtc { get; init; }
     public DateTimeOffset? LastBlockedUtc { get; init; }
     public long BlockedCount { get; init; }
@@ -156,6 +157,52 @@ public static class AppScheduleEvaluator
         string start = string.IsNullOrWhiteSpace(rule.ScheduleStartTime) ? "09:00" : rule.ScheduleStartTime;
         string end = string.IsNullOrWhiteSpace(rule.ScheduleEndTime) ? "17:00" : rule.ScheduleEndTime;
         return $"{start}–{end}";
+    }
+}
+
+/// <summary>
+/// Matches comma- or semicolon-separated window title / website keywords against a foreground window title.
+/// </summary>
+public static class WindowTitleMatcher
+{
+    public static IReadOnlyList<string> ParseKeywords(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return Array.Empty<string>();
+        }
+
+        return raw
+            .Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public static bool Matches(LockedAppRule rule, string? windowTitle)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+
+        IReadOnlyList<string> keywords = ParseKeywords(rule.WindowTitleKeywords);
+        if (keywords.Count == 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(windowTitle))
+        {
+            return false;
+        }
+
+        foreach (string kw in keywords)
+        {
+            if (windowTitle.Contains(kw, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 

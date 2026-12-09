@@ -32,9 +32,12 @@
 
 ### 1. Installed App Discovery & Real-Time App Privacy Guard
 - Automatically scans **Start Menu shortcuts**, **App Paths**, **32/64-bit Uninstall registry entries**, and **currently running GUI apps**, plus a **+ Add App** `.exe` browser for portable apps.
-- **Two Privacy Enforcement Modes:**
-  - **Minimize & Shield:** Immediately minimizes the locked app window to hide private content and prompts with the frosted-glass WinLock unlock modal.
+- **Two Privacy Enforcement Modes + DWM Privacy Cloaking:**
+  - **Minimize & Shield:** Immediately minimizes and optionally **DWM-cloaks** (`DWMWA_CLOAK`) locked windows so private content never leaks via `Alt+Tab` or Taskbar hover previews.
   - **Strict Terminate:** Blocks unauthorized launches immediately until you verify your PIN, password, or Windows Hello, then launches the app cleanly.
+- **Microsoft Store / UWP App Coverage:** Resolves hosted `ApplicationFrameHost.exe` Store apps automatically alongside Win32 `.exe` apps.
+- **Window-Title & Website Keyword Locking:** Lock specific browser tabs or windows by keyword (e.g. `WhatsApp`, `Gmail`) either per-app or via **+ Lock Site/Title** — zero browser extension required.
+- **Quick Privacy Profiles & Tray IPC:** Switch between **Standard**, **Guest Mode** (locks Browsers, Messaging & Productivity apps), and **Work Focus** (locks Gaming & Media) in one click; re-launching `WinLock.exe` smoothly brings the active Dashboard forward.
 - **Smart Session Management:** Automatically re-locks apps when closed (`RelockOnExit`), when your workstation locks, or via one-click **Re-lock All**.
 
 ### 2. Per-App Rules & Scheduled Time-Window Locks
@@ -44,7 +47,9 @@
 
 ### 3. Encrypted Privacy Vault (Files & Folders)
 - Lock sensitive documents, photos, and entire folders inside WinLock's local vault (`%LOCALAPPDATA%\WinLock\Vault\`).
-- Protected with a `CurrentUser` DPAPI-wrapped master key and streaming **AES-256-CBC + HMAC-SHA256** integrity verification.
+- Protected with a `CurrentUser` DPAPI-wrapped master key and streaming **AES-256-CBC + HMAC-SHA256** integrity verification, with open-handle warnings if an original file is still locked by another app.
+- **In-App Safe Preview & Zero-Wipe:** Preview vaulted images and text documents directly in memory (zero plaintext written to disk) or stage temporary previews that are automatically zero-wiped on Close, Boss-Key, Lock, or Exit.
+- **Portable Vault Master Key Backup (`WLVK1`):** Export and restore your AES-256 vault master key protected by a passphrase or your Recovery Key (`PBKDF2-SHA256` 600k iterations + AES-256 + HMAC) so files survive OS reinstalls.
 
 ### 4. Intruder Alerts & Webcam Snapshot Capture
 - Automatically logs an **Intruder Alert** when failed unlock attempts reach your configured threshold (default: `2` attempts).
@@ -54,7 +59,7 @@
 - **Idle Auto-Relock:** Automatically re-locks all temporarily unlocked apps (and optionally locks your entire Windows screen) after $N$ minutes of mouse/keyboard inactivity.
 - **Boss-Key Panic Hotkey (`Ctrl+Alt+H`):** Instantly minimizes and re-locks every guarded app in one keystroke.
 - **Auto-Start on Windows Boot Toggle:** One-click Dashboard toggle supporting both `HKCU\Run` (with Windows `StartupApproved` sync) and **Windows Task Scheduler (`On-Logon`)**.
-- **Anti-Tamper Admin Tools Guard:** Optional protection requiring authentication before opening `Taskmgr.exe` or `regedit.exe`.
+- **Anti-Tamper Admin Tools & Shells Guard:** Optional protection requiring authentication before opening `Taskmgr.exe`, `regedit.exe`, `cmd.exe`, `powershell.exe`, `pwsh.exe`, Windows Terminal, `msconfig.exe`, or `mmc.exe`, plus an optional **1-minute Task Scheduler Watchdog** and **GitHub Releases Update Checker**.
 
 ### 6. Hybrid Workstation Lock, Portable Recovery Key & Audit Log
 - **Hybrid Screen Lock:** Full multi-monitor privacy overlay supporting **Argon2id (64 MiB)** custom PIN/password, **Windows Hello**, exponential brute-force lockout, and automatic escalation to native `LockWorkStation()`.

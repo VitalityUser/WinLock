@@ -99,7 +99,21 @@
                       Content="Automatically re-lock when application exits"
                       Foreground="#E2E8F0"
                       IsChecked="True"
-                      Margin="0,2,0,12" />
+                      Margin="0,2,0,10" />
+
+            <!-- Optional Window Title / Website Keyword Filter -->
+            <StackPanel Margin="0,0,0,12">
+                <TextBlock Text="Window Title / Website Keywords (optional)" FontSize="12" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                <TextBlock Text="Leave empty to lock whole app, or enter comma-separated keywords (e.g. WhatsApp, Gmail)" FontSize="10.5" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,1,0,5" />
+                <Border CornerRadius="10" Background="#1EFFFFFF" BorderBrush="#36FFFFFF" BorderThickness="1" Padding="8,5">
+                    <TextBox x:Name="WindowTitleKeywordsBox"
+                             Background="Transparent"
+                             Foreground="#FFFFFF"
+                             CaretBrush="#FFFFFF"
+                             BorderThickness="0"
+                             FontSize="12.5" />
+                </Border>
+            </StackPanel>
 
             <!-- Scheduled Time Window -->
             <Border CornerRadius="16" Background="#14FFFFFF" BorderBrush="#28FFFFFF" BorderThickness="1" Padding="14" Margin="0,0,0,14">

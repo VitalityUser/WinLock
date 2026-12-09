@@ -48,6 +48,22 @@ public sealed class LockCoordinator
 {
     public const string AdminTaskMgrRuleId = "admin:taskmgr.exe";
     public const string AdminRegeditRuleId = "admin:regedit.exe";
+    public const string AdminCmdRuleId = "admin:cmd.exe";
+    public const string AdminPowerShellRuleId = "admin:powershell.exe";
+    public const string AdminPwshRuleId = "admin:pwsh.exe";
+    public const string AdminTerminalRuleId = "admin:windowsterminal.exe";
+    public const string AdminMsConfigRuleId = "admin:msconfig.exe";
+    public const string AdminMmcRuleId = "admin:mmc.exe";
+
+    private static readonly (string RuleId, string DisplayName, string ExeName)[] CommandShellTools =
+    {
+        (AdminCmdRuleId, "Command Prompt (Anti-Tamper)", "cmd.exe"),
+        (AdminPowerShellRuleId, "Windows PowerShell (Anti-Tamper)", "powershell.exe"),
+        (AdminPwshRuleId, "PowerShell 7 (Anti-Tamper)", "pwsh.exe"),
+        (AdminTerminalRuleId, "Windows Terminal (Anti-Tamper)", "windowsterminal.exe"),
+        (AdminMsConfigRuleId, "System Configuration (Anti-Tamper)", "msconfig.exe"),
+        (AdminMmcRuleId, "Management Console (Anti-Tamper)", "mmc.exe")
+    };
 
     private readonly SettingsStore _settingsStore;
     private readonly CredentialStore _credentialStore;
@@ -543,7 +559,8 @@ public sealed class LockCoordinator
         bool? scheduleEnabled = null,
         string? scheduleStartTime = null,
         string? scheduleEndTime = null,
-        int? scheduleDaysMask = null)
+        int? scheduleDaysMask = null,
+        string? windowTitleKeywords = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
@@ -611,6 +628,9 @@ public sealed class LockCoordinator
                 ? scheduleEndTime.Trim()
                 : (prev?.ScheduleEndTime ?? "17:00");
             int effDays = scheduleDaysMask ?? prev?.ScheduleDaysMask ?? AppScheduleEvaluator.AllDaysMask;
+            string effKeywords = windowTitleKeywords is not null
+                ? windowTitleKeywords.Trim()
+                : (prev?.WindowTitleKeywords ?? string.Empty);
 
             LockedAppRule updated = prev is not null
                 ? prev with
@@ -627,7 +647,8 @@ public sealed class LockCoordinator
                     ScheduleEnabled = effSchedEnabled,
                     ScheduleStartTime = effStart,
                     ScheduleEndTime = effEnd,
-                    ScheduleDaysMask = effDays
+                    ScheduleDaysMask = effDays,
+                    WindowTitleKeywords = effKeywords
                 }
                 : new LockedAppRule
                 {
@@ -645,6 +666,7 @@ public sealed class LockCoordinator
                     ScheduleStartTime = effStart,
                     ScheduleEndTime = effEnd,
                     ScheduleDaysMask = effDays,
+                    WindowTitleKeywords = effKeywords,
                     AddedUtc = now,
                     BlockedCount = 0
                 };
@@ -669,7 +691,106 @@ public sealed class LockCoordinator
         }
     }
 
-    public LockedAppRule? FindMatchingLockedRule(string? executablePath, string? executableName = null)
+    public AppLockMutationResult SetTitleKeywordRule(
+        string displayName,
+        string keywords,
+        AppGuardAction guardAction = AppGuardAction.MinimizeAndPrompt,
+        int? unlockGraceMinutes = null)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+        {
+            return new AppLockMutationResult(false, null, "Rule name cannot be empty.");
+        }
+
+        IReadOnlyList<string> parsed = WindowTitleMatcher.ParseKeywords(keywords);
+        if (parsed.Count == 0)
+        {
+            return new AppLockMutationResult(false, null, "Enter at least one window title or website keyword.");
+        }
+
+        string cleanName = displayName.Trim();
+        string slug = new string(cleanName.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray());
+        if (string.IsNullOrWhiteSpace(slug))
+        {
+            slug = Guid.NewGuid().ToString("N")[..8];
+        }
+
+        string id = $"title:{slug}";
+        int effectiveGrace = Math.Clamp(unlockGraceMinutes ?? _settingsStore.Load().DefaultAppUnlockMinutes, 0, 1440);
+        DateTimeOffset now = _clock.UtcNow;
+
+        lock (_appRulesSync)
+        {
+            EnsureAppRulesLoadedUnsafe();
+            int idx = _cachedAppRules!.FindIndex(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+            LockedAppRule? prev = idx >= 0 ? _cachedAppRules[idx] : null;
+            string joinedKeywords = string.Join(", ", parsed);
+
+            LockedAppRule rule = prev is not null
+                ? prev with
+                {
+                    DisplayName = cleanName,
+                    IsLocked = true,
+                    GuardAction = guardAction,
+                    UnlockGraceMinutes = effectiveGrace,
+                    WindowTitleKeywords = joinedKeywords
+                }
+                : new LockedAppRule
+                {
+                    Id = id,
+                    DisplayName = cleanName,
+                    ExecutablePath = string.Empty,
+                    ExecutableName = string.Empty,
+                    Publisher = "Window Title Guard",
+                    Category = AppCategory.Browser,
+                    IsLocked = true,
+                    GuardAction = guardAction,
+                    RelockOnExit = true,
+                    UnlockGraceMinutes = effectiveGrace,
+                    WindowTitleKeywords = joinedKeywords,
+                    AddedUtc = now,
+                    BlockedCount = 0
+                };
+
+            if (idx >= 0) _cachedAppRules[idx] = rule;
+            else _cachedAppRules.Add(rule);
+
+            SaveAppRulesUnsafe();
+            _appSessions.RevokeUnlock(rule.Id);
+            _auditLogger.Log(
+                AuditEventType.AppLockRuleAdded,
+                guardAction.ToString(),
+                $"Locked window/website keywords '{rule.DisplayName}' ({rule.WindowTitleKeywords}).");
+
+            return new AppLockMutationResult(true, rule);
+        }
+    }
+
+    public SettingsValidationResult SetActiveProfile(LockProfilePreset profile)
+    {
+        AppSettings current = _settingsStore.Load();
+        AppSettings candidate = current with { ActiveProfile = profile };
+        SettingsValidationResult validation = candidate.Validate();
+        if (!validation.IsValid)
+        {
+            return validation;
+        }
+
+        _settingsStore.Save(validation.Normalized);
+        if (profile != LockProfilePreset.Standard)
+        {
+            RelockAllApps($"Profile switched to {profile}");
+        }
+
+        _auditLogger.Log(
+            AuditEventType.LockProfileChanged,
+            profile.ToString(),
+            $"Active privacy profile switched from {current.ActiveProfile} to {profile}.");
+
+        return validation;
+    }
+
+    public LockedAppRule? FindMatchingLockedRule(string? executablePath, string? executableName = null, string? windowTitle = null)
     {
         string normPath = AppPathNormalizer.NormalizePath(executablePath);
         string normExe = AppPathNormalizer.ExtractExecutableName(
@@ -692,10 +813,12 @@ public sealed class LockCoordinator
                 LockedAppRule? exact = _cachedAppRules!.FirstOrDefault(r =>
                     r.IsLocked &&
                     !string.IsNullOrEmpty(r.ExecutablePath) &&
-                    string.Equals(r.ExecutablePath, normPath, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(r.ExecutablePath, normPath, StringComparison.OrdinalIgnoreCase) &&
+                    AppScheduleEvaluator.IsRuleActiveAt(r, localNow) &&
+                    WindowTitleMatcher.Matches(r, windowTitle));
                 if (exact is not null)
                 {
-                    return AppScheduleEvaluator.IsRuleActiveAt(exact, localNow) ? exact : null;
+                    return exact;
                 }
             }
 
@@ -704,15 +827,53 @@ public sealed class LockCoordinator
                 LockedAppRule? byExe = _cachedAppRules!.FirstOrDefault(r =>
                     r.IsLocked &&
                     string.Equals(r.ExecutableName, normExe, StringComparison.OrdinalIgnoreCase) &&
-                    (string.IsNullOrEmpty(r.ExecutablePath) || string.IsNullOrEmpty(normPath)));
+                    (string.IsNullOrEmpty(r.ExecutablePath) || string.IsNullOrEmpty(normPath)) &&
+                    AppScheduleEvaluator.IsRuleActiveAt(r, localNow) &&
+                    WindowTitleMatcher.Matches(r, windowTitle));
                 if (byExe is not null)
                 {
-                    return AppScheduleEvaluator.IsRuleActiveAt(byExe, localNow) ? byExe : null;
+                    return byExe;
                 }
             }
 
-            if (settings.ProtectSystemAdminTools &&
-                (_cachedAppRules!.Any(r => r.IsLocked) || HasValidCustomCredential()))
+            // Standalone window title / website keyword rules
+            if (!string.IsNullOrWhiteSpace(windowTitle))
+            {
+                LockedAppRule? titleRule = _cachedAppRules!.FirstOrDefault(r =>
+                    r.IsLocked &&
+                    string.IsNullOrEmpty(r.ExecutablePath) &&
+                    string.IsNullOrEmpty(r.ExecutableName) &&
+                    !string.IsNullOrWhiteSpace(r.WindowTitleKeywords) &&
+                    AppScheduleEvaluator.IsRuleActiveAt(r, localNow) &&
+                    WindowTitleMatcher.Matches(r, windowTitle));
+                if (titleRule is not null)
+                {
+                    return titleRule;
+                }
+            }
+
+            // Active quick privacy preset profile rules (GuestMode / WorkFocus)
+            if (!string.IsNullOrEmpty(normExe) && settings.ActiveProfile != LockProfilePreset.Standard)
+            {
+                AppCategory cat = AppCategoryClassifier.Classify(Path.GetFileNameWithoutExtension(normExe), normExe, null);
+                if (settings.ActiveProfile == LockProfilePreset.GuestMode &&
+                    cat is AppCategory.Browser or AppCategory.Messaging or AppCategory.Productivity)
+                {
+                    return BuildProfileRule($"profile:guest:{normExe}", $"{Path.GetFileNameWithoutExtension(normExe)} (Guest Mode)", normExe, normPath, cat);
+                }
+
+                if (settings.ActiveProfile == LockProfilePreset.WorkFocus &&
+                    cat is AppCategory.Gaming or AppCategory.Media)
+                {
+                    return BuildProfileRule($"profile:focus:{normExe}", $"{Path.GetFileNameWithoutExtension(normExe)} (Work Focus)", normExe, normPath, cat);
+                }
+            }
+
+            bool hasProtectionActive = _cachedAppRules!.Any(r => r.IsLocked) ||
+                                       HasValidCustomCredential() ||
+                                       settings.ActiveProfile != LockProfilePreset.Standard;
+
+            if (settings.ProtectSystemAdminTools && hasProtectionActive)
             {
                 if (string.Equals(normExe, "taskmgr.exe", StringComparison.OrdinalIgnoreCase))
                 {
@@ -722,6 +883,17 @@ public sealed class LockCoordinator
                 if (string.Equals(normExe, "regedit.exe", StringComparison.OrdinalIgnoreCase))
                 {
                     return BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", normPath);
+                }
+            }
+
+            if (settings.ProtectCommandShells && hasProtectionActive && !string.IsNullOrEmpty(normExe))
+            {
+                foreach (var tool in CommandShellTools)
+                {
+                    if (string.Equals(normExe, tool.ExeName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return BuildAdminToolRule(tool.RuleId, tool.DisplayName, tool.ExeName, normPath);
+                    }
                 }
             }
 
@@ -741,8 +913,11 @@ public sealed class LockCoordinator
                 .Where(r => AppScheduleEvaluator.IsRuleActiveAt(r, localNow))
                 .ToList();
 
-            if (settings.ProtectSystemAdminTools &&
-                (list.Count > 0 || HasValidCustomCredential()))
+            bool hasProtectionActive = list.Count > 0 ||
+                                       HasValidCustomCredential() ||
+                                       settings.ActiveProfile != LockProfilePreset.Standard;
+
+            if (settings.ProtectSystemAdminTools && hasProtectionActive)
             {
                 if (!list.Any(r => string.Equals(r.ExecutableName, "taskmgr.exe", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -752,6 +927,17 @@ public sealed class LockCoordinator
                 if (!list.Any(r => string.Equals(r.ExecutableName, "regedit.exe", StringComparison.OrdinalIgnoreCase)))
                 {
                     list.Add(BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", string.Empty));
+                }
+            }
+
+            if (settings.ProtectCommandShells && hasProtectionActive)
+            {
+                foreach (var tool in CommandShellTools)
+                {
+                    if (!list.Any(r => string.Equals(r.ExecutableName, tool.ExeName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        list.Add(BuildAdminToolRule(tool.RuleId, tool.DisplayName, tool.ExeName, string.Empty));
+                    }
                 }
             }
 
@@ -776,13 +962,9 @@ public sealed class LockCoordinator
 
         if (rule is null)
         {
-            if (string.Equals(ruleId, AdminTaskMgrRuleId, StringComparison.OrdinalIgnoreCase))
+            if (TryResolveSyntheticRule(ruleId, out LockedAppRule? synthetic))
             {
-                rule = BuildAdminToolRule(AdminTaskMgrRuleId, "Task Manager (Anti-Tamper)", "taskmgr.exe", string.Empty);
-            }
-            else if (string.Equals(ruleId, AdminRegeditRuleId, StringComparison.OrdinalIgnoreCase))
-            {
-                rule = BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", string.Empty);
+                rule = synthetic;
             }
             else
             {
@@ -790,7 +972,7 @@ public sealed class LockCoordinator
             }
         }
 
-        int grace = rule.UnlockGraceMinutes > 0
+        int grace = rule!.UnlockGraceMinutes > 0
             ? rule.UnlockGraceMinutes
             : _settingsStore.Load().DefaultAppUnlockMinutes;
 
@@ -798,15 +980,14 @@ public sealed class LockCoordinator
         _auditLogger.Log(
             AuditEventType.AppAccessUnlocked,
             method,
-            $"Granted temporary access to {rule.DisplayName} ({rule.ExecutableName}).");
+            $"Granted temporary access to {rule.DisplayName} ({(string.IsNullOrEmpty(rule.ExecutableName) ? rule.WindowTitleKeywords : rule.ExecutableName)}).");
     }
 
     public void RecordAppLaunchBlocked(string ruleId, string detail)
     {
-        if (string.Equals(ruleId, AdminTaskMgrRuleId, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(ruleId, AdminRegeditRuleId, StringComparison.OrdinalIgnoreCase))
+        if (IsSyntheticRuleId(ruleId))
         {
-            _auditLogger.Log(AuditEventType.AppLaunchBlocked, "AntiTamper", $"{ruleId}: {detail}");
+            _auditLogger.Log(AuditEventType.AppLaunchBlocked, ruleId.StartsWith("profile:", StringComparison.OrdinalIgnoreCase) ? "ProfileGuard" : "AntiTamper", $"{ruleId}: {detail}");
             return;
         }
 
@@ -1071,6 +1252,65 @@ public sealed class LockCoordinator
         RelockOnExit = true,
         UnlockGraceMinutes = 5
     };
+
+    private static LockedAppRule BuildProfileRule(string id, string displayName, string exeName, string exePath, AppCategory category) => new()
+    {
+        Id = id,
+        DisplayName = displayName,
+        ExecutablePath = exePath,
+        ExecutableName = exeName,
+        Publisher = "Active Privacy Profile",
+        Category = category,
+        IsLocked = true,
+        GuardAction = AppGuardAction.MinimizeAndPrompt,
+        RelockOnExit = true,
+        UnlockGraceMinutes = 0
+    };
+
+    private static bool IsSyntheticRuleId(string ruleId)
+        => ruleId.StartsWith("admin:", StringComparison.OrdinalIgnoreCase) ||
+           ruleId.StartsWith("profile:", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryResolveSyntheticRule(string ruleId, out LockedAppRule? rule)
+    {
+        if (string.Equals(ruleId, AdminTaskMgrRuleId, StringComparison.OrdinalIgnoreCase))
+        {
+            rule = BuildAdminToolRule(AdminTaskMgrRuleId, "Task Manager (Anti-Tamper)", "taskmgr.exe", string.Empty);
+            return true;
+        }
+
+        if (string.Equals(ruleId, AdminRegeditRuleId, StringComparison.OrdinalIgnoreCase))
+        {
+            rule = BuildAdminToolRule(AdminRegeditRuleId, "Registry Editor (Anti-Tamper)", "regedit.exe", string.Empty);
+            return true;
+        }
+
+        foreach (var tool in CommandShellTools)
+        {
+            if (string.Equals(ruleId, tool.RuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                rule = BuildAdminToolRule(tool.RuleId, tool.DisplayName, tool.ExeName, string.Empty);
+                return true;
+            }
+        }
+
+        if (ruleId.StartsWith("profile:guest:", StringComparison.OrdinalIgnoreCase))
+        {
+            string exe = ruleId["profile:guest:".Length..];
+            rule = BuildProfileRule(ruleId, $"{Path.GetFileNameWithoutExtension(exe)} (Guest Mode)", exe, string.Empty, AppCategory.Browser);
+            return true;
+        }
+
+        if (ruleId.StartsWith("profile:focus:", StringComparison.OrdinalIgnoreCase))
+        {
+            string exe = ruleId["profile:focus:".Length..];
+            rule = BuildProfileRule(ruleId, $"{Path.GetFileNameWithoutExtension(exe)} (Work Focus)", exe, string.Empty, AppCategory.Gaming);
+            return true;
+        }
+
+        rule = null;
+        return false;
+    }
 
     private static string CreateFormattedRecoveryKey()
     {

@@ -47,6 +47,9 @@ A user-mode application running in the standard interactive Windows desktop (`Wi
 
 - **`Ctrl+Alt+Del` (Secure Attention Sequence):** Windows reserves `Ctrl+Alt+Del` exclusively for Winlogon. No user-mode `WH_KEYBOARD_LL` hook can intercept `Ctrl+Alt+Del` or `Win+L`. Pressing `Ctrl+Alt+Del` allows an attacker with physical keyboard access to open **Task Manager** and terminate a user-mode overlay unless Windows itself is locked.
 - **Physical / Same-User Local File Access:** Because `%LOCALAPPDATA%\WinLock` belongs to the signed-in Windows user, a process already running as that user (or an administrator) could delete local files such as `lockout.dat` or `audit.jsonl` while the session is unlocked.
+- **Vault Key Portability (`WLVK1`):** Vault payloads use streaming AES-256-CBC + HMAC-SHA256 under a random 64-byte master key (`vault_key.dat`). Users can optionally export/import a passphrase-wrapped `WLVK1` backup (PBKDF2-HMAC-SHA256, 600,000 iterations + AES-256 + HMAC-SHA256) to prevent permanent data loss across Windows reinstalls.
+- **Safe Preview & Zero-Wipe:** Small images/text decrypt strictly in RAM (`MemoryStream`); temporary disk previews are overwritten with zeros prior to deletion on close, Boss-Key, lock, idle, or exit.
+- **DWM Window Cloaking:** `DWMWA_CLOAK` hides shielded windows from Desktop Window Manager (`Alt+Tab` & Taskbar thumbnail capture) until authenticated.
 - **Recommendation for High-Security Environments:** Use **Native Windows Lock** (or Hybrid mode's quick/automatic escalation to `LockWorkStation()`) whenever leaving a machine unattended in untrusted physical environments, and configure Windows sleep/screensaver lock policies as a secondary OS backstop.
 
 ---

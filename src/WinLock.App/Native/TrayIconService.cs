@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using WinLock.Core.Models;
 
 namespace WinLock.App.Native;
 
@@ -16,6 +17,9 @@ public sealed class TrayIconService : IDisposable
     private readonly ToolStripMenuItem _nativeLockItem;
     private readonly ToolStripMenuItem _customLockItem;
     private readonly ToolStripMenuItem _relockAppsItem;
+    private readonly ToolStripMenuItem _profileStandardItem;
+    private readonly ToolStripMenuItem _profileGuestItem;
+    private readonly ToolStripMenuItem _profileFocusItem;
     private readonly ToolStripMenuItem _openSettingsItem;
     private readonly ToolStripMenuItem _exitItem;
     private bool _disposed;
@@ -24,6 +28,7 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? NativeLockRequested;
     public event EventHandler? CustomLockRequested;
     public event EventHandler? RelockAllRequested;
+    public event EventHandler<LockProfilePreset>? ProfileChangeRequested;
     public event EventHandler? OpenSettingsRequested;
     public event EventHandler? ExitRequested;
 
@@ -35,6 +40,14 @@ public sealed class TrayIconService : IDisposable
         _nativeLockItem = new ToolStripMenuItem("Lock with Windows (Native)");
         _customLockItem = new ToolStripMenuItem("Lock with Custom Screen");
         _relockAppsItem = new ToolStripMenuItem("Re-lock All Protected Apps");
+        _profileStandardItem = new ToolStripMenuItem("Standard (Custom Rules)") { Checked = true };
+        _profileGuestItem = new ToolStripMenuItem("Guest Mode (Lock Browsers, Messaging & Docs)");
+        _profileFocusItem = new ToolStripMenuItem("Work Focus (Lock Gaming & Media)");
+        var profileMenu = new ToolStripMenuItem("Privacy Profile");
+        profileMenu.DropDownItems.Add(_profileStandardItem);
+        profileMenu.DropDownItems.Add(_profileGuestItem);
+        profileMenu.DropDownItems.Add(_profileFocusItem);
+
         _openSettingsItem = new ToolStripMenuItem("Open WinLock Dashboard");
         _exitItem = new ToolStripMenuItem("Exit WinLock");
 
@@ -42,6 +55,9 @@ public sealed class TrayIconService : IDisposable
         _nativeLockItem.Click += (_, _) => NativeLockRequested?.Invoke(this, EventArgs.Empty);
         _customLockItem.Click += (_, _) => CustomLockRequested?.Invoke(this, EventArgs.Empty);
         _relockAppsItem.Click += (_, _) => RelockAllRequested?.Invoke(this, EventArgs.Empty);
+        _profileStandardItem.Click += (_, _) => ProfileChangeRequested?.Invoke(this, LockProfilePreset.Standard);
+        _profileGuestItem.Click += (_, _) => ProfileChangeRequested?.Invoke(this, LockProfilePreset.GuestMode);
+        _profileFocusItem.Click += (_, _) => ProfileChangeRequested?.Invoke(this, LockProfilePreset.WorkFocus);
         _openSettingsItem.Click += (_, _) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
         _exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
@@ -50,6 +66,7 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(_nativeLockItem);
         menu.Items.Add(_customLockItem);
         menu.Items.Add(_relockAppsItem);
+        menu.Items.Add(profileMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_openSettingsItem);
         menu.Items.Add(new ToolStripSeparator());
@@ -88,6 +105,18 @@ public sealed class TrayIconService : IDisposable
         _relockAppsItem.Text = lockedAppsCount > 0
             ? $"Re-lock All Protected Apps ({lockedAppsCount} locked)"
             : "Re-lock All Protected Apps";
+    }
+
+    public void UpdateActiveProfile(LockProfilePreset profile)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _profileStandardItem.Checked = profile == LockProfilePreset.Standard;
+        _profileGuestItem.Checked = profile == LockProfilePreset.GuestMode;
+        _profileFocusItem.Checked = profile == LockProfilePreset.WorkFocus;
     }
 
     public void ShowNotification(string title, string message, bool isError = false)

@@ -9,24 +9,29 @@ using System.Windows.Threading;
 using WinLock.App.Native;
 using WinLock.App.Views;
 using WinLock.Core.Models;
+using WinLock.Core.Security;
 using WinLock.Core.Services;
 
 namespace WinLock.App.Services;
 
 /// <summary>
-/// Monitors foreground windows and running processes in real time to enforce per-application
-/// privacy locks while allowing authenticated temporary unlock sessions.
+/// Monitors foreground windows, active window titles (browser tabs), UWP Store hosts,
+/// and running processes in real time to enforce per-application &amp; keyword privacy locks.
 /// </summary>
 public sealed class AppGuardService : IDisposable
 {
     private readonly LockCoordinator _coordinator;
     private readonly InstalledAppDiscoveryService _discoveryService;
     private readonly LockScreenManager _lockScreenManager;
+    private readonly FileVaultService? _fileVaultService;
     private readonly DispatcherTimer _pollTimer;
     private readonly Dictionary<string, DateTime> _cancelDebounceUtc = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<IntPtr>> _cloakedWindowsByRule = new(StringComparer.OrdinalIgnoreCase);
 
     private IntPtr _winEventHook;
+    private IntPtr _titleChangeHook;
     private NativeMethods.WinEventDelegate? _winEventDelegate;
+    private NativeMethods.WinEventDelegate? _titleEventDelegate;
     private bool _isPromptOpen;
     private bool _started;
     private bool _disposed;
@@ -38,11 +43,13 @@ public sealed class AppGuardService : IDisposable
     public AppGuardService(
         LockCoordinator coordinator,
         InstalledAppDiscoveryService discoveryService,
-        LockScreenManager lockScreenManager)
+        LockScreenManager lockScreenManager,
+        FileVaultService? fileVaultService = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
         _lockScreenManager = lockScreenManager ?? throw new ArgumentNullException(nameof(lockScreenManager));
+        _fileVaultService = fileVaultService;
 
         _pollTimer = new DispatcherTimer
         {
@@ -69,6 +76,16 @@ public sealed class AppGuardService : IDisposable
             0,
             NativeMethods.WINEVENT_OUTOFCONTEXT);
 
+        _titleEventDelegate = OnForegroundTitleChanged;
+        _titleChangeHook = NativeMethods.SetWinEventHook(
+            NativeMethods.EVENT_OBJECT_NAMECHANGE,
+            NativeMethods.EVENT_OBJECT_NAMECHANGE,
+            IntPtr.Zero,
+            _titleEventDelegate,
+            0,
+            0,
+            NativeMethods.WINEVENT_OUTOFCONTEXT);
+
         _pollTimer.Start();
     }
 
@@ -83,6 +100,7 @@ public sealed class AppGuardService : IDisposable
     public int TriggerBossKeyPanic()
     {
         int relocked = _coordinator.RelockAllApps("Boss-Key panic");
+        _fileVaultService?.CleanupAllPreviews();
         MinimizeAllLockedWindows();
         GuardActivityChanged?.Invoke(this, EventArgs.Empty);
         return relocked;
@@ -90,19 +108,22 @@ public sealed class AppGuardService : IDisposable
 
     public void MinimizeAllLockedWindows()
     {
+        AppSettings settings = _coordinator.GetSettings();
         IReadOnlyList<LockedAppRule> lockedRules = _coordinator.GetEffectiveEnforcedRules();
-        if (lockedRules.Count == 0)
-        {
-            return;
-        }
-
         Dictionary<string, List<int>> runningMap = BuildAllRunningProcessMap();
+
         foreach (LockedAppRule rule in lockedRules)
         {
+            if (string.IsNullOrEmpty(rule.ExecutableName) && !string.IsNullOrWhiteSpace(rule.WindowTitleKeywords))
+            {
+                ShieldMatchingTitleWindows(rule, settings.CloakLockedWindows);
+                continue;
+            }
+
             IReadOnlyCollection<int> pids = ResolveRunningPidsForRule(rule, runningMap);
             foreach (int pid in pids)
             {
-                MinimizeProcessWindows(pid);
+                ShieldProcessWindows(rule.Id, pid, settings.CloakLockedWindows);
             }
         }
     }
@@ -117,6 +138,28 @@ public sealed class AppGuardService : IDisposable
         uint dwmsEventTime)
     {
         if (_disposed || hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => InspectForegroundWindow(hwnd));
+    }
+
+    private void OnForegroundTitleChanged(
+        IntPtr hWinEventHook,
+        uint eventType,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint dwEventThread,
+        uint dwmsEventTime)
+    {
+        if (_disposed || hwnd == IntPtr.Zero || idObject != 0)
+        {
+            return;
+        }
+
+        if (hwnd != NativeMethods.GetForegroundWindow())
         {
             return;
         }
@@ -144,6 +187,7 @@ public sealed class AppGuardService : IDisposable
                 {
                     _idleTriggeredForStretch = true;
                     _coordinator.RelockAllApps($"Idle timeout ({settings.IdleRelockMinutes}m)");
+                    _fileVaultService?.CleanupAllPreviews();
                     MinimizeAllLockedWindows();
                     GuardActivityChanged?.Invoke(this, EventArgs.Empty);
 
@@ -186,7 +230,8 @@ public sealed class AppGuardService : IDisposable
         // Strict TerminateAndPrompt rules block unauthorized processes even before foreground switch.
         foreach (LockedAppRule rule in lockedRules)
         {
-            if (rule.GuardAction != AppGuardAction.TerminateAndPrompt)
+            if (rule.GuardAction != AppGuardAction.TerminateAndPrompt ||
+                !string.IsNullOrWhiteSpace(rule.WindowTitleKeywords))
             {
                 continue;
             }
@@ -222,17 +267,17 @@ public sealed class AppGuardService : IDisposable
             return;
         }
 
-        NativeMethods.GetWindowThreadProcessId(hwnd, out uint pidU);
-        int pid = unchecked((int)pidU);
-        if (pid <= 0 || pid == Environment.ProcessId)
+        int effectivePid = NativeMethods.TryResolveEffectiveProcessId(hwnd);
+        if (effectivePid <= 0 || effectivePid == Environment.ProcessId)
         {
             return;
         }
 
-        string? exePath = NativeMethods.TryGetProcessExecutablePath(pid);
-        string? exeName = exePath is not null ? Path.GetFileName(exePath) : TryGetProcessNameById(pid);
+        string? exePath = NativeMethods.TryGetProcessExecutablePath(effectivePid);
+        string? exeName = exePath is not null ? Path.GetFileName(exePath) : TryGetProcessNameById(effectivePid);
+        string? windowTitle = NativeMethods.TryGetWindowTitle(hwnd);
 
-        LockedAppRule? rule = _coordinator.FindMatchingLockedRule(exePath, exeName);
+        LockedAppRule? rule = _coordinator.FindMatchingLockedRule(exePath, exeName, windowTitle);
         if (rule is null)
         {
             return;
@@ -245,16 +290,25 @@ public sealed class AppGuardService : IDisposable
             return;
         }
 
-        if (rule.GuardAction == AppGuardAction.TerminateAndPrompt)
+        if (rule.GuardAction == AppGuardAction.TerminateAndPrompt &&
+            string.IsNullOrWhiteSpace(rule.WindowTitleKeywords))
         {
-            TerminateProcesses(pids.Count > 0 ? pids : new[] { pid });
+            TerminateProcesses(pids.Count > 0 ? pids : new[] { effectivePid });
             PromptIfNotDebounced(rule, IntPtr.Zero, 0, launchedByTermination: true);
             return;
         }
 
-        // Immediately shield privacy by minimizing all visible top-level windows of this process.
-        MinimizeProcessWindows(pid);
-        PromptIfNotDebounced(rule, hwnd, pid, launchedByTermination: false);
+        // Immediately shield privacy by cloaking & minimizing the target window(s).
+        if (!string.IsNullOrEmpty(rule.WindowTitleKeywords))
+        {
+            ShieldSingleWindow(rule.Id, hwnd, settings.CloakLockedWindows);
+        }
+        else
+        {
+            ShieldProcessWindows(rule.Id, effectivePid, settings.CloakLockedWindows);
+        }
+
+        PromptIfNotDebounced(rule, hwnd, effectivePid, launchedByTermination: false);
     }
 
     private void PromptIfNotDebounced(LockedAppRule rule, IntPtr hwnd, int pid, bool launchedByTermination)
@@ -287,6 +341,7 @@ public sealed class AppGuardService : IDisposable
             {
                 _coordinator.GrantTemporaryAppUnlock(rule.Id, prompt.UnlockMethod, pid > 0 ? pid : null);
                 _cancelDebounceUtc.Remove(rule.Id);
+                UncloakRuleWindows(rule.Id);
 
                 if (launchedByTermination && !string.IsNullOrWhiteSpace(rule.ExecutablePath) && File.Exists(rule.ExecutablePath))
                 {
@@ -308,6 +363,7 @@ public sealed class AppGuardService : IDisposable
                 }
                 else if (hwnd != IntPtr.Zero)
                 {
+                    NativeMethods.SetWindowCloaked(hwnd, false);
                     NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
                     NativeMethods.BringWindowToTop(hwnd);
                     NativeMethods.SetForegroundWindow(hwnd);
@@ -319,7 +375,15 @@ public sealed class AppGuardService : IDisposable
                 _cancelDebounceUtc[rule.Id] = DateTime.UtcNow.AddMilliseconds(1600);
                 if (!launchedByTermination && pid > 0)
                 {
-                    MinimizeProcessWindows(pid);
+                    bool cloak = _coordinator.GetSettings().CloakLockedWindows;
+                    if (!string.IsNullOrEmpty(rule.WindowTitleKeywords))
+                    {
+                        ShieldSingleWindow(rule.Id, hwnd, cloak);
+                    }
+                    else
+                    {
+                        ShieldProcessWindows(rule.Id, pid, cloak);
+                    }
                 }
             }
 
@@ -397,7 +461,25 @@ public sealed class AppGuardService : IDisposable
         return Array.Empty<int>();
     }
 
-    private static void MinimizeProcessWindows(int targetPid)
+    private void ShieldSingleWindow(string ruleId, IntPtr hWnd, bool cloak)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (cloak && NativeMethods.SetWindowCloaked(hWnd, true))
+        {
+            TrackCloakedWindow(ruleId, hWnd);
+        }
+
+        if (!NativeMethods.IsIconic(hWnd))
+        {
+            NativeMethods.ShowWindow(hWnd, NativeMethods.SW_MINIMIZE);
+        }
+    }
+
+    private void ShieldProcessWindows(string ruleId, int targetPid, bool cloak)
     {
         NativeMethods.EnumWindows((hWnd, _) =>
         {
@@ -406,14 +488,77 @@ public sealed class AppGuardService : IDisposable
                 return true;
             }
 
-            NativeMethods.GetWindowThreadProcessId(hWnd, out uint pid);
-            if ((int)pid == targetPid && !NativeMethods.IsIconic(hWnd))
+            NativeMethods.GetWindowThreadProcessId(hWnd, out uint rawPid);
+            int effPid = NativeMethods.TryResolveEffectiveProcessId(hWnd);
+            if ((int)rawPid == targetPid || effPid == targetPid)
             {
-                NativeMethods.ShowWindow(hWnd, NativeMethods.SW_MINIMIZE);
+                ShieldSingleWindow(ruleId, hWnd, cloak);
             }
 
             return true;
         }, IntPtr.Zero);
+    }
+
+    private void ShieldMatchingTitleWindows(LockedAppRule rule, bool cloak)
+    {
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            if (!NativeMethods.IsWindowVisible(hWnd))
+            {
+                return true;
+            }
+
+            NativeMethods.GetWindowThreadProcessId(hWnd, out uint rawPid);
+            if ((int)rawPid == Environment.ProcessId)
+            {
+                return true;
+            }
+
+            string? title = NativeMethods.TryGetWindowTitle(hWnd);
+            if (!string.IsNullOrWhiteSpace(title) && WindowTitleMatcher.Matches(rule, title))
+            {
+                ShieldSingleWindow(rule.Id, hWnd, cloak);
+            }
+
+            return true;
+        }, IntPtr.Zero);
+    }
+
+    private void TrackCloakedWindow(string ruleId, IntPtr hWnd)
+    {
+        if (!_cloakedWindowsByRule.TryGetValue(ruleId, out List<IntPtr>? list))
+        {
+            list = new List<IntPtr>(2);
+            _cloakedWindowsByRule[ruleId] = list;
+        }
+
+        if (!list.Contains(hWnd))
+        {
+            list.Add(hWnd);
+        }
+    }
+
+    private void UncloakRuleWindows(string ruleId)
+    {
+        if (!_cloakedWindowsByRule.TryGetValue(ruleId, out List<IntPtr>? list))
+        {
+            return;
+        }
+
+        foreach (IntPtr hWnd in list)
+        {
+            NativeMethods.SetWindowCloaked(hWnd, false);
+        }
+
+        _cloakedWindowsByRule.Remove(ruleId);
+    }
+
+    private void UncloakAllWindows()
+    {
+        foreach (string ruleId in _cloakedWindowsByRule.Keys.ToArray())
+        {
+            UncloakRuleWindows(ruleId);
+        }
     }
 
     private static void TerminateProcesses(IReadOnlyCollection<int> pids)
@@ -473,6 +618,7 @@ public sealed class AppGuardService : IDisposable
 
         _disposed = true;
         _pollTimer.Stop();
+        UncloakAllWindows();
 
         if (_winEventHook != IntPtr.Zero)
         {
@@ -480,6 +626,13 @@ public sealed class AppGuardService : IDisposable
             _winEventHook = IntPtr.Zero;
         }
 
+        if (_titleChangeHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWinEvent(_titleChangeHook);
+            _titleChangeHook = IntPtr.Zero;
+        }
+
         _winEventDelegate = null;
+        _titleEventDelegate = null;
     }
 }

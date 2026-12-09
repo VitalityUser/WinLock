@@ -773,9 +773,18 @@
                                 Content="+ Add App"
                                 Style="{StaticResource PrimaryPillButton}"
                                 Height="36"
-                                Margin="0,0,10,0"
+                                Margin="0,0,8,0"
                                 ToolTip="Browse and lock any Windows .exe application"
                                 Click="AddAppButton_Click" />
+
+                        <Button x:Name="AddTitleRuleButton"
+                                Content="+ Lock Site/Title"
+                                Style="{StaticResource GlassPillButton}"
+                                Height="36"
+                                Padding="12,6"
+                                Margin="0,0,10,0"
+                                ToolTip="Lock browser tabs, websites, or window titles (e.g. WhatsApp, Gmail)"
+                                Click="AddTitleRuleButton_Click" />
 
                         <Button Style="{StaticResource CircleIconButton}"
                                 Margin="0,0,8,0"
@@ -1258,6 +1267,37 @@
                                                Foreground="#9CA3AF"
                                                TextWrapping="Wrap" />
 
+                                    <TextBlock Text="Quick Lock Profile" FontSize="11" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,10,0,6" />
+                                    <UniformGrid Columns="3" Margin="0,0,0,2">
+                                        <Button x:Name="ProfileStandardBtn"
+                                                Content="Standard"
+                                                Tag="Standard"
+                                                Style="{StaticResource GlassPillButton}"
+                                                Padding="6,5"
+                                                FontSize="10.5"
+                                                Margin="0,0,4,0"
+                                                ToolTip="Enforce your custom locked app &amp; keyword rules"
+                                                Click="ProfilePresetButton_Click" />
+                                        <Button x:Name="ProfileGuestBtn"
+                                                Content="Guest"
+                                                Tag="GuestMode"
+                                                Style="{StaticResource GlassPillButton}"
+                                                Padding="6,5"
+                                                FontSize="10.5"
+                                                Margin="2,0"
+                                                ToolTip="Lock all Browsers, Messaging, and Productivity apps immediately"
+                                                Click="ProfilePresetButton_Click" />
+                                        <Button x:Name="ProfileFocusBtn"
+                                                Content="Focus"
+                                                Tag="WorkFocus"
+                                                Style="{StaticResource GlassPillButton}"
+                                                Padding="6,5"
+                                                FontSize="10.5"
+                                                Margin="4,0,0,0"
+                                                ToolTip="Lock Gaming and Media distraction apps"
+                                                Click="ProfilePresetButton_Click" />
+                                    </UniformGrid>
+
                                     <Border Height="1" Background="#24FFFFFF" Margin="0,10,0,10" />
 
                                     <DockPanel>
@@ -1586,6 +1626,9 @@
                                     <CheckBox x:Name="RequireAuthAppChangesCheck" Content="Require authentication to unlock/remove app rules in Dashboard" />
                                     <CheckBox x:Name="RelockOnScreenLockCheck" Content="Automatically re-lock all apps when workstation screen locks" />
                                     <CheckBox x:Name="ProtectAdminToolsCheck" Content="Protect Task Manager &amp; Registry Editor (Anti-Tamper)" />
+                                    <CheckBox x:Name="ProtectCommandShellsCheck" Content="Protect CMD, PowerShell, Windows Terminal &amp; msconfig (Anti-Tamper)" />
+                                    <CheckBox x:Name="CloakLockedWindowsCheck" Content="Cloak locked windows from Alt+Tab &amp; Taskbar hover thumbnails" />
+                                    <CheckBox x:Name="EnableWatchdogCheck" Content="Enable 1-minute watchdog auto-restart if WinLock is force-closed" />
                                     <CheckBox x:Name="IdleLockScreenCheck" Content="Also lock entire workstation screen on idle timeout" />
                                     <CheckBox x:Name="CaptureIntruderAlertsCheck" Content="Record intruder alert on repeated failed unlock attempts" />
                                     <CheckBox x:Name="CaptureIntruderPhotoCheck" Content="Capture webcam snapshot on intruder alert (if camera available)" />
@@ -1641,10 +1684,23 @@
                                         <TextBox x:Name="MaxLockoutBox" Grid.Row="7" Grid.Column="1" Style="{StaticResource GlassInputBox}" Margin="0,0,0,10" />
                                     </Grid>
 
-                                    <Button Content="Save Security &amp; Guard Settings"
-                                            Style="{StaticResource PrimaryPillButton}"
-                                            HorizontalAlignment="Left"
-                                            Click="SaveSettingsButton_Click" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Save Security &amp; Guard Settings"
+                                                Style="{StaticResource PrimaryPillButton}"
+                                                Margin="0,0,10,0"
+                                                Click="SaveSettingsButton_Click" />
+                                        <Button x:Name="CheckUpdatesButton"
+                                                Content="Check for Updates (v2.0)"
+                                                Style="{StaticResource GlassPillButton}"
+                                                Click="CheckUpdatesButton_Click" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="UpdateStatusText"
+                                               Text=""
+                                               FontSize="11.5"
+                                               Foreground="#93C5FD"
+                                               TextWrapping="Wrap"
+                                               Margin="0,8,0,0"
+                                               Visibility="Collapsed" />
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -1831,10 +1887,12 @@
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                                <DockPanel Grid.Row="0" Margin="0,0,0,8">
                                     <StackPanel DockPanel.Dock="Left">
                                         <TextBlock Text="Encrypted Privacy Vault" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" />
                                         <TextBlock Text="AES-256 + HMAC-SHA256 protected files &amp; folders" FontSize="11.5" Foreground="#9CA3AF" />
@@ -1845,8 +1903,13 @@
                                     </StackPanel>
                                 </DockPanel>
 
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Button Content="Backup Vault Key" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" ToolTip="Export AES-256 vault master key protected by your passphrase or recovery key" Click="VaultBackupKeyButton_Click" />
+                                    <Button Content="Restore Vault Key" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" ToolTip="Restore a portable vault master key backup after Windows reinstall" Click="VaultRestoreKeyButton_Click" />
+                                </StackPanel>
+
                                 <ListBox x:Name="VaultItemsList"
-                                         Grid.Row="1"
+                                         Grid.Row="2"
                                          Background="Transparent"
                                          BorderThickness="0"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -1872,6 +1935,7 @@
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <Border Grid.Column="0" Width="30" Height="30" CornerRadius="9" Background="#280A84FF">
                                                         <TextBlock Text="{Binding KindGlyph}" FontSize="13" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -1880,8 +1944,9 @@
                                                         <TextBlock Text="{Binding OriginalName}" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" />
                                                         <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis" />
                                                     </StackPanel>
-                                                    <Button Grid.Column="2" Content="Restore" Tag="{Binding}" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" Click="VaultRestoreButton_Click" />
-                                                    <Button Grid.Column="3" Content="Delete" Tag="{Binding}" Style="{StaticResource DangerPillButton}" Padding="10,4" FontSize="11" Click="VaultDeleteButton_Click" />
+                                                    <Button Grid.Column="2" Content="View" Tag="{Binding}" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" ToolTip="Safely preview inside memory or temporary zero-wiped view" Click="VaultViewItemButton_Click" />
+                                                    <Button Grid.Column="3" Content="Restore" Tag="{Binding}" Style="{StaticResource GlassPillButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0" Click="VaultRestoreButton_Click" />
+                                                    <Button Grid.Column="4" Content="Delete" Tag="{Binding}" Style="{StaticResource DangerPillButton}" Padding="10,4" FontSize="11" Click="VaultDeleteButton_Click" />
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -1889,13 +1954,53 @@
                                 </ListBox>
 
                                 <TextBlock x:Name="VaultEmptyText"
-                                           Grid.Row="1"
+                                           Grid.Row="2"
                                            Text="No files or folders locked in vault yet."
                                            FontSize="12.5"
                                            Foreground="#9CA3AF"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
                                            Visibility="Collapsed" />
+
+                                <Border x:Name="VaultPreviewBorder"
+                                        Grid.Row="3"
+                                        Visibility="Collapsed"
+                                        CornerRadius="14"
+                                        Background="#22000000"
+                                        BorderBrush="#34FFFFFF"
+                                        BorderThickness="1"
+                                        Padding="10"
+                                        Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock x:Name="VaultPreviewTitleText" Text="Safe Preview" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button x:Name="VaultOpenExternalPreviewBtn" Content="Open App" Style="{StaticResource PrimaryPillButton}" Padding="8,3" FontSize="10.5" Margin="0,0,6,0" Visibility="Collapsed" Click="VaultOpenExternalPreviewBtn_Click" />
+                                                <Button Content="Close &amp; Wipe" Style="{StaticResource DangerPillButton}" Padding="8,3" FontSize="10.5" Click="VaultClosePreviewButton_Click" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Image x:Name="VaultPreviewImage" MaxHeight="170" Stretch="Uniform" Visibility="Collapsed" />
+                                        <TextBox x:Name="VaultPreviewTextBox"
+                                                 Height="135"
+                                                 IsReadOnly="True"
+                                                 TextWrapping="Wrap"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 Background="#16FFFFFF"
+                                                 Foreground="#E2E8F0"
+                                                 BorderBrush="#2CFFFFFF"
+                                                 BorderThickness="1"
+                                                 FontFamily="Consolas"
+                                                 FontSize="11.5"
+                                                 Padding="8"
+                                                 Visibility="Collapsed" />
+                                        <TextBlock x:Name="VaultPreviewPathHintText"
+                                                   Text=""
+                                                   FontSize="11"
+                                                   Foreground="#9CA3AF"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Border>
                             </Grid>
                         </Border>
 

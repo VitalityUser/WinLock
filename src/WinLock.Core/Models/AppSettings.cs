@@ -1,6 +1,16 @@
 namespace WinLock.Core.Models;
 
 /// <summary>
+/// Quick privacy preset profiles for switching protection scope in one click.
+/// </summary>
+public enum LockProfilePreset
+{
+    Standard = 0,
+    GuestMode = 1,
+    WorkFocus = 2
+}
+
+/// <summary>
 /// Persisted application configuration and security policy thresholds.
 /// </summary>
 public sealed record AppSettings
@@ -35,7 +45,11 @@ public sealed record AppSettings
     public int IntruderAlertThreshold { get; init; } = 2;
 
     public bool ProtectSystemAdminTools { get; init; } = false;
+    public bool ProtectCommandShells { get; init; } = false;
+    public bool EnableWatchdogTask { get; init; } = false;
+    public bool CloakLockedWindows { get; init; } = true;
     public bool UseTaskSchedulerStartup { get; init; } = false;
+    public LockProfilePreset ActiveProfile { get; init; } = LockProfilePreset.Standard;
 
     public static AppSettings CreateDefault() => new();
 
@@ -49,6 +63,11 @@ public sealed record AppSettings
         if (!Enum.IsDefined(LockMode))
         {
             errors.Add("Selected lock mode is invalid.");
+        }
+
+        if (!Enum.IsDefined(ActiveProfile))
+        {
+            errors.Add("Selected lock profile preset is invalid.");
         }
 
         var lockHotkey = LockHotkey ?? HotkeyBinding.DefaultLock;
@@ -131,6 +150,7 @@ public sealed record AppSettings
         var normalized = this with
         {
             LockMode = Enum.IsDefined(LockMode) ? LockMode : LockMode.Hybrid,
+            ActiveProfile = Enum.IsDefined(ActiveProfile) ? ActiveProfile : LockProfilePreset.Standard,
             LockHotkey = lockHotkey.IsValid() ? lockHotkey : HotkeyBinding.DefaultLock,
             NativeLockHotkey = nativeHotkey.IsValid() ? nativeHotkey : HotkeyBinding.DefaultNativeLock,
             BossKeyHotkey = bossHotkey.IsValid() ? bossHotkey : HotkeyBinding.DefaultBossKey,

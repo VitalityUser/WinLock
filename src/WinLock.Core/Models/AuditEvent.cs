@@ -32,7 +32,12 @@ public enum AuditEventType
     RecoveryKeyUsed = 24,
     VaultItemLocked = 25,
     VaultItemRestored = 26,
-    AdminToolsGuardToggled = 27
+    AdminToolsGuardToggled = 27,
+    VaultKeyBackedUp = 28,
+    VaultKeyRestored = 29,
+    VaultItemPreviewed = 30,
+    LockProfileChanged = 31,
+    WatchdogToggled = 32
 }
 
 /// <summary>
